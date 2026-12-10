@@ -14,6 +14,7 @@ import 'package:pcpulse/widgets/ambient_view.dart';
 import 'package:pcpulse/widgets/cards.dart';
 import 'package:pcpulse/widgets/dash_card.dart';
 import 'package:pcpulse/widgets/display_view.dart';
+import 'package:pcpulse/widgets/gauges.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures.dart';
@@ -278,6 +279,44 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.getTopLeft(find.text('Exit')).dy, lessThan(0));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('display mode: gauges in a row are the same size and line up', (tester) async {
+      for (final size in [const Size(915, 412), const Size(412, 915)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(MaterialApp(
+          theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+          home: DisplayView(
+            entries: buildDashboardEntries(demoData(), ids: const [CardId.cpu, CardId.gpu, CardId.memory, CardId.network]),
+            settings: const DisplaySettings(pixelShift: false),
+            title: 'PC',
+            status: 'Live',
+            live: true,
+            onExit: () {},
+            onEdit: () {},
+          ),
+        ));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.takeException(), isNull);
+        final gauges = tester.widgetList(find.byType(RadialGauge)).map((w) => tester.getRect(find.byWidget(w))).toList();
+        expect(gauges.length, 3);
+        for (final g in gauges) {
+          expect(g.width, closeTo(gauges.first.width, 0.5), reason: 'same size');
+        }
+        // Gauges sharing a row share a top edge.
+        final rows = <double, List<Rect>>{};
+        for (final g in gauges) {
+          rows.putIfAbsent((g.top / 50).roundToDouble(), () => []).add(g);
+        }
+        for (final row in rows.values) {
+          for (final g in row) {
+            expect(g.top, closeTo(row.first.top, 0.5), reason: 'aligned');
+          }
+        }
+      }
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(const SizedBox());
     });
 

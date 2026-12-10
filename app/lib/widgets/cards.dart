@@ -290,12 +290,12 @@ class MemoryCard extends StatelessWidget {
       stale: data.stale,
       child: Column(children: [
         LayoutBuilder(builder: (context, c) {
-          final size = _gaugeSize(c, max: 150);
+          final size = _gaugeSize(c); // same size as the CPU and GPU gauges, so they line up
           return RadialGauge(
             value: pct,
             threshold: th,
             size: size,
-            stroke: size / 12,
+            stroke: size / 13,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               AnimatedValue(
                 value: pct,

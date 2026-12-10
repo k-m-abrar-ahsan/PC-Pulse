@@ -36,8 +36,8 @@ class DashData {
 
 /// The frame shared by all cards: title row, stale dimming, and a gentle pulse plus a
 /// warning icon when something is critical (so colour is never the only signal).
-/// Marks a subtree whose cards get a fixed size (display mode): they then fill it and centre
-/// their contents below the title instead of taking their natural height.
+/// Marks a subtree whose cards get a fixed size (display mode): they then fill it instead of
+/// taking their natural height.
 class CardFill extends InheritedWidget {
   const CardFill({super.key, required super.child});
 
@@ -110,8 +110,15 @@ class DashCard extends StatelessWidget {
           const SizedBox(height: 12),
           if (fill)
             // The body takes its natural height (bodies are Columns that would stretch) and
-            // sits in the middle of the space under the title.
-            Expanded(child: OverflowBox(minHeight: 0, maxHeight: double.infinity, child: child))
+            // sits right under the title, so gauges in a row of cards line up.
+            Expanded(
+              child: OverflowBox(
+                minHeight: 0,
+                maxHeight: double.infinity,
+                alignment: Alignment.topCenter,
+                child: child,
+              ),
+            )
           else
             child,
         ],

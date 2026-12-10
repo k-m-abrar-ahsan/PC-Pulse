@@ -8,7 +8,7 @@ import '../theme/pulse_theme.dart';
 import 'ambient_view.dart';
 import 'dash_card.dart';
 import 'dashboard_grid.dart';
-import 'fill_cell.dart';
+import 'display_grid.dart';
 import 'gauges.dart';
 
 /// Natural width of one card before it is scaled to fill the screen.
@@ -120,7 +120,13 @@ class _DisplayViewState extends State<DisplayView> {
                             : displayColumns(widget.entries.length, c.biggest);
                         // Cards are dead to touch here: a tap anywhere means "show the controls".
                         return IgnorePointer(
-                          child: CardFill(child: DisplayGrid(entries: widget.entries, columns: columns)),
+                          child: CardFill(
+                            child: DisplayGrid(
+                              columns: columns,
+                              baseWidth: kDisplayCellWidth,
+                              children: [for (final e in widget.entries) KeyedSubtree(key: e.key, child: e.child)],
+                            ),
+                          ),
                         );
                       }),
               ),
@@ -151,41 +157,6 @@ class _DisplayViewState extends State<DisplayView> {
         ),
       ),
     );
-  }
-}
-
-/// Equal cells, row by row; a short last row's cards share its full width. Each card is
-/// scaled up to fill its cell.
-class DisplayGrid extends StatelessWidget {
-  const DisplayGrid({super.key, required this.entries, required this.columns, this.gap = 8});
-
-  final List<GridEntry> entries;
-  final int columns;
-  final double gap;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <List<GridEntry>>[
-      for (var i = 0; i < entries.length; i += columns) entries.sublist(i, math.min(i + columns, entries.length)),
-    ];
-    return Column(children: [
-      for (var r = 0; r < rows.length; r++) ...[
-        if (r > 0) SizedBox(height: gap),
-        Expanded(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (var i = 0; i < rows[r].length; i++) ...[
-              if (i > 0) SizedBox(width: gap),
-              Expanded(
-                child: KeyedSubtree(
-                  key: rows[r][i].key,
-                  child: FillCell(baseWidth: kDisplayCellWidth, child: rows[r][i].child),
-                ),
-              ),
-            ],
-          ]),
-        ),
-      ],
-    ]);
   }
 }
 
