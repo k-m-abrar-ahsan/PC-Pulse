@@ -31,6 +31,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=["on", "off"],
         help="create (on) or delete (off) the Start with Windows task, then exit (needs admin)",
     )
+    p.add_argument("--from-task", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args(argv)
 
@@ -105,10 +106,30 @@ def main(argv: list[str] | None = None) -> int:
         log.info("Stopped")
         return 0
 
-    if not agent.start_in_thread():
-        from .tray import message_box
+    from .autostart import TASK_NAME, is_enabled
+    from .platform_info import is_admin
+    from .single_instance import InstanceLock, run_task, should_hand_off
+    from .tray import message_box
 
-        message_box("PC Pulse", f"The agent could not start.\n\n{agent.error}")
+    lock = InstanceLock()
+    if not lock.acquire():
+        log.info("Another agent is already running; exiting")
+        message_box(
+            "PC Pulse",
+            "PC Pulse Agent is already running.\n\n"
+            "Look for its icon in the notification area (the ^ next to the clock).",
+            block=True,
+        )
+        return 0
+    if should_hand_off(is_admin(), args.from_task, is_enabled()):
+        lock.release()
+        if run_task(TASK_NAME):
+            log.info("Started through the logon task (runs with admin rights)")
+            return 0
+        lock.acquire()  # the task didn't start: run here, without admin rights
+
+    if not agent.start_in_thread():
+        message_box("PC Pulse", f"The agent could not start.\n\n{agent.error}", block=True)
         return 1
     _print(agent.banner())
     try:

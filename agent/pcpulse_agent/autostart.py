@@ -16,17 +16,18 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 TASK_NAME = "PCPulse Agent"
+FROM_TASK = "--from-task"  # tells the agent it was started by the task (no hand-off)
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 
 
 def launch_target() -> tuple[str, str]:
     """(program, arguments) that start the agent with its tray icon."""
     if getattr(sys, "frozen", False):
-        return sys.executable, ""
+        return sys.executable, FROM_TASK
     # Development: run the package with the windowless interpreter of this environment.
     exe = Path(sys.executable)
     pythonw = exe.with_name("pythonw.exe")
-    return str(pythonw if pythonw.exists() else exe), "-m pcpulse_agent"
+    return str(pythonw if pythonw.exists() else exe), f"-m pcpulse_agent {FROM_TASK}"
 
 
 def launch_command() -> str:

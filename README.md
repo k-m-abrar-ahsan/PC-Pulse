@@ -336,7 +336,9 @@ The installer:
   If Windows calls your home network "Public", switch it to Private (Settings → Network →
   properties) or the app can't reach the agent;
 - creates the "PCPulse Agent" logon task (`PCPulseAgent.exe --autostart on`) and starts
-  the agent through it, elevated without a UAC prompt;
+  the agent through it, elevated without a UAC prompt. Starting the agent by hand (Start
+  menu) also goes through the task, so it always runs with admin rights; if it is already
+  running, a second start just says so;
 - on uninstall, stops the agent and removes the task and the firewall rules, then asks
   whether to delete `%APPDATA%\PCPulse` (settings, PIN, logs).
 

@@ -33,5 +33,14 @@ def test_values_are_escaped():
 
 def test_dev_launch_uses_the_module():
     _program, args = autostart.launch_target()
-    assert args == "-m pcpulse_agent"
-    assert autostart.launch_command().endswith("-m pcpulse_agent")
+    assert args == "-m pcpulse_agent --from-task"
+    assert autostart.launch_command().endswith("-m pcpulse_agent --from-task")
+
+
+def test_frozen_launch_marks_the_task(monkeypatch):
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    monkeypatch.setattr("sys.executable", r"C:\Program Files\PCPulse\PCPulseAgent.exe")
+    assert autostart.launch_target() == (
+        r"C:\Program Files\PCPulse\PCPulseAgent.exe",
+        "--from-task",
+    )

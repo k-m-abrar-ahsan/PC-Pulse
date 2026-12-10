@@ -52,17 +52,20 @@ def copy_to_clipboard(text: str) -> None:
         )
 
 
-def message_box(title: str, text: str) -> None:
-    """Non-blocking information box."""
+def message_box(title: str, text: str, block: bool = False) -> None:
+    """Information box; non-blocking unless ``block`` (use that just before exiting)."""
     if sys.platform != "win32":
         log.info("%s: %s", title, text)
         return
     import ctypes
 
-    threading.Thread(
-        target=lambda: ctypes.windll.user32.MessageBoxW(None, text, title, 0x40 | 0x40000),
-        daemon=True,
-    ).start()
+    def show() -> None:
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x40 | 0x40000)
+
+    if block:
+        show()
+    else:
+        threading.Thread(target=show, daemon=True).start()
 
 
 class Tray:
