@@ -46,6 +46,9 @@ Future<void> loadFonts() async {
       .load();
 }
 
+/// Leave out every temperature (a laptop without PawnIO and with an Intel iGPU).
+bool noTemps = false;
+
 /// Smoothly varying snapshots, like the agent's demo mode.
 List<Snapshot> demoSeries(int n) => [
       for (var i = 0; i < n; i++)
@@ -53,6 +56,14 @@ List<Snapshot> demoSeries(int n) => [
           final j = fullSnapshotJson(cpuTemp: 58 + 10 * math.sin(i / 9) + 4 * math.sin(i / 3.1), cpuLoad: 35 + 25 * math.sin(i / 7));
           final gpu = (j['gpus'] as List).first as Map<String, dynamic>;
           gpu['temp_c'] = 66 + 6 * math.sin(i / 11 + 1);
+          gpu['load_pct'] = 45 + 40 * math.sin(i / 6);
+          if (noTemps) {
+            // The fixture's maps are typed without nulls: rebuild them.
+            j['cpu'] = <String, dynamic>{...(j['cpu'] as Map), 'temp_c': null};
+            j['gpus'] = [
+              <String, dynamic>{...gpu, 'temp_c': null, 'name': 'Intel(R) Iris(R) Xe Graphics'},
+            ];
+          }
           final net = j['network'] as Map<String, dynamic>;
           net['down_bps'] = 2.4e6 * (1 + math.sin(i / 4)).abs() + 2e5;
           net['up_bps'] = 3e5 * (1 + math.cos(i / 5)).abs();
@@ -177,6 +188,10 @@ void main() {
     const glance = DisplaySettings(layout: DisplayLayout.glance, pixelShift: false);
     await shoot(tester, 'glance-landscape', display(glance), const Size(844, 395));
     await shoot(tester, 'glance-portrait', display(glance), const Size(412, 915));
+    // A PC without temperature sensors: the chart shows load instead.
+    noTemps = true;
+    await shoot(tester, 'glance-no-temps', display(glance), const Size(844, 395));
+    noTemps = false;
     await shoot(tester, 'glance-tablet', display(glance, theme: ThemeId.minimal), const Size(1280, 800), dpr: 1.5);
     await shoot(
       tester,

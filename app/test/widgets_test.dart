@@ -360,6 +360,35 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    test('Glance chart: temperatures when there are any, else load', () {
+      final t = PulseTheme.build(ThemeId.neon);
+      final withTemps = GlanceChartSpec.of(demoData(), t);
+      expect(withTemps.temps, isTrue);
+      expect(withTemps.caption, contains('Temperature'));
+      expect(withTemps.series.length, 2);
+
+      // A laptop like the one this was found on: loads, but no temperature sensors at all.
+      final h = History();
+      for (var i = 0; i < 60; i++) {
+        h
+          ..add(Series.cpuTemp, null)
+          ..add(Series.cpuLoad, 20.0 + i % 10)
+          ..add(Series.gpuTemp(0), null)
+          ..add(Series.gpuLoad(0), 3.0);
+      }
+      final noTemps = sparseSnapshotJson()..['gpus'] = [{'name': 'Intel Iris Xe', 'load_pct': 3.0}];
+      final spec = GlanceChartSpec.of(
+        DashData(snapshot: Snapshot.fromJson(noTemps), history: h, settings: const AppSettings()),
+        t,
+      );
+      expect(spec.temps, isFalse);
+      expect(spec.caption, startsWith('Load, last 60 s'));
+      expect(spec.caption, contains('dashed 80%'));
+      expect(spec.series.length, 2);
+      expect(spec.series.first.$1.whereType<double>().length, 60);
+      expect((spec.lo, spec.hi), (0, 100));
+    });
+
     testWidgets('Glance shows a hot CPU with icon and colour', (tester) async {
       await tester.pumpWidget(MaterialApp(
         theme: PulseTheme.build(ThemeId.neon).toThemeData(),

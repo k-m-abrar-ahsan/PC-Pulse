@@ -276,7 +276,7 @@ Two designs, chosen in Settings → Display mode:
 - **Cards**: the cards you pick, in a grid.
 - **Glance**: on true black, CPU and GPU load rings (memory instead when the PC has no
   GPU), their temperatures coloured by level, a 60 s temperature chart with the warning
-  threshold dashed, a large clock and date, and your GIF (added in Media). Made for a
+  threshold dashed (CPU and GPU load instead when the PC reports no temperatures), a large clock and date, and your GIF (added in Media). Made for a
   phone on its side; portrait stacks the same pieces.
 
 ![Glance display mode](docs/screenshots/glance-landscape.png)

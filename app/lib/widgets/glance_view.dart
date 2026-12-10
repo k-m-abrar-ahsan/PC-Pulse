@@ -45,6 +45,12 @@ class GlanceView extends StatelessWidget {
     );
   }
 
+  Widget _chart(BuildContext context) =>
+      _Chart(spec: GlanceChartSpec.of(data, PulseTheme.of(context)), capacity: data.samplesFor(60));
+
+  Widget _caption(BuildContext context) =>
+      _ChartCaption(text: GlanceChartSpec.of(data, PulseTheme.of(context)).caption);
+
   Widget _landscape(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
     child: Row(
@@ -57,9 +63,9 @@ class GlanceView extends StatelessWidget {
             children: [
               Expanded(child: _Rings(data: data)),
               const SizedBox(height: 12),
-              SizedBox(height: 72, child: _TempChart(data: data)),
+              SizedBox(height: 72, child: _chart(context)),
               const SizedBox(height: 10),
-              _ChartCaption(data: data),
+              _caption(context),
             ],
           ),
         ),
@@ -87,9 +93,9 @@ class GlanceView extends StatelessWidget {
         const SizedBox(height: 16),
         SizedBox(height: 250, child: _Rings(data: data)),
         const SizedBox(height: 16),
-        SizedBox(height: 80, child: _TempChart(data: data)),
+        SizedBox(height: 80, child: _chart(context)),
         const SizedBox(height: 10),
-        _ChartCaption(data: data),
+        _caption(context),
         const SizedBox(height: 20),
         Expanded(child: _GifPanel(media: data.settings.media)),
       ],
@@ -278,25 +284,73 @@ class GlowRingPainter extends CustomPainter {
       old.fraction != fraction || old.color != color || old.track != track || old.glow != glow;
 }
 
-class _TempChart extends StatelessWidget {
-  const _TempChart({required this.data});
+/// What the Glance chart plots: temperatures when the PC reports any, otherwise load
+/// (every PC reports load; many laptops and iGPUs have no temperature sensor).
+class GlanceChartSpec {
+  const GlanceChartSpec({
+    required this.temps,
+    required this.series,
+    required this.lo,
+    required this.hi,
+    required this.threshold,
+    required this.caption,
+  });
 
-  final DashData data;
+  final bool temps;
+  final List<(List<double?>, Color)> series;
+  final double lo;
+  final double hi;
+  final double threshold;
+  final String caption;
+
+  static GlanceChartSpec of(DashData data, PulseTheme t) {
+    final n = data.samplesFor(60);
+    final h = data.history;
+    final hasGpu = data.snapshot.gpus.isNotEmpty;
+    List<double?> last(String key) => h[key].last(n);
+    final cpuT = last(Series.cpuTemp);
+    final gpuT = hasGpu ? last(Series.gpuTemp(0)) : const <double?>[];
+    final anyTemp = cpuT.any((v) => v != null) || gpuT.any((v) => v != null);
+    final unit = data.settings.tempUnit;
+    if (anyTemp) {
+      return GlanceChartSpec(
+        temps: true,
+        series: [(cpuT, t.accent), if (hasGpu) (gpuT, t.accent2)],
+        lo: 20,
+        hi: 100,
+        threshold: data.thresholds.cpuTemp.warn,
+        caption: 'Temperature, last 60 s  ·  dashed ${formatTemp(data.thresholds.cpuTemp.warn, unit)}',
+      );
+    }
+    return GlanceChartSpec(
+      temps: false,
+      series: [(last(Series.cpuLoad), t.accent), if (hasGpu) (last(Series.gpuLoad(0)), t.accent2)],
+      lo: 0,
+      hi: 100,
+      threshold: data.thresholds.load.warn,
+      caption: 'Load, last 60 s  ·  dashed ${data.thresholds.load.warn.round()}%  ·  no temperature sensors',
+    );
+  }
+}
+
+class _Chart extends StatelessWidget {
+  const _Chart({required this.spec, required this.capacity});
+
+  final GlanceChartSpec spec;
+  final int capacity;
 
   @override
   Widget build(BuildContext context) {
     final t = PulseTheme.of(context);
-    final n = data.samplesFor(60);
     return RepaintBoundary(
       child: CustomPaint(
         size: Size.infinite,
-        painter: TempLinesPainter(
-          series: [
-            (data.history[Series.cpuTemp].last(n), t.accent),
-            if (data.snapshot.gpus.isNotEmpty) (data.history[Series.gpuTemp(0)].last(n), t.accent2),
-          ],
-          capacity: n,
-          threshold: data.thresholds.cpuTemp.warn,
+        painter: GlanceLinesPainter(
+          series: spec.series,
+          capacity: capacity,
+          lo: spec.lo,
+          hi: spec.hi,
+          threshold: spec.threshold,
           dashColor: t.textDim.withValues(alpha: 0.6),
         ),
       ),
@@ -304,23 +358,28 @@ class _TempChart extends StatelessWidget {
   }
 }
 
-/// Thin temperature lines (right-aligned, gaps for missing samples) over a dashed line at
-/// the warning threshold. The range is 20-100 °C, or tighter around the data when it fits.
-class TempLinesPainter extends CustomPainter {
-  TempLinesPainter({required this.series, required this.capacity, required this.threshold, required this.dashColor});
+/// Thin lines (right-aligned, gaps for missing samples) over a dashed threshold line.
+class GlanceLinesPainter extends CustomPainter {
+  GlanceLinesPainter({
+    required this.series,
+    required this.capacity,
+    required this.lo,
+    required this.hi,
+    required this.threshold,
+    required this.dashColor,
+  });
 
   final List<(List<double?>, Color)> series;
   final int capacity;
+  final double lo;
+  final double hi;
   final double threshold;
   final Color dashColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const lo = 20.0;
-    const hi = 100.0;
     double y(double v) => size.height - ((v.clamp(lo, hi) - lo) / (hi - lo)) * size.height;
 
-    // Dashed threshold line.
     final dash = Paint()
       ..color = dashColor
       ..strokeWidth = 1;
@@ -355,24 +414,17 @@ class TempLinesPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(TempLinesPainter old) => true; // the lists are new every sample
+  bool shouldRepaint(GlanceLinesPainter old) => true; // the lists are new every sample
 }
 
 class _ChartCaption extends StatelessWidget {
-  const _ChartCaption({required this.data});
+  const _ChartCaption({required this.text});
 
-  final DashData data;
+  final String text;
 
   @override
-  Widget build(BuildContext context) {
-    final unit = data.settings.tempUnit;
-    return Text(
-      'Temperature, last 60 s  ·  dashed ${formatTemp(data.thresholds.cpuTemp.warn, unit)}',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: smallStyle(context, size: 11.5),
-    );
-  }
+  Widget build(BuildContext context) =>
+      Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: smallStyle(context, size: 11.5));
 }
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
