@@ -13,7 +13,7 @@ The full specification is in [docs/PRD.md](docs/PRD.md).
 | --- | --- | --- |
 | M1 | Agent core: config, `SensorProvider`, psutil + demo providers, snapshot builder, HTTP/WebSocket server | **Done** |
 | M2 | Hardware sensors: `fetch_lhm.py`, LibreHardwareMonitor via pythonnet, NVML, admin and PawnIO warnings | **Done** (admin-only sensors still to be checked on an elevated run) |
-| M3 | Pairing and tray (UDP discovery, tray menu) | Not started (PIN auth and file logging already work) |
+| M3 | Pairing and tray: UDP discovery, PIN auth, tray menu, Start with Windows, logging | **Done** |
 | M4 | App skeleton | Not started |
 | M5 | Dashboard visuals | Not started |
 | M6 | Media and ambient | Not started |
@@ -67,7 +67,7 @@ On start the agent prints its LAN address and PIN. Options:
 | `--port N` | HTTP/WebSocket port (default 8765) |
 | `--bind ADDR` | Bind address (default `0.0.0.0`) |
 | `--interval MS` | Sample interval, clamped to 250–5000 ms (default 1000) |
-| `--no-tray` | Run in the console without a tray icon |
+| `--no-tray` | Run in the console without a tray icon (default: tray icon) |
 | `--config PATH` | Use another config file |
 | `--log-level LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
@@ -85,6 +85,21 @@ cd agent
 pytest
 ruff check .
 ruff format --check .
+```
+
+### Tray and discovery
+
+The tray icon's tooltip shows the address and number of connected apps. Menu: status and
+warnings, address, PIN and client count, **Copy address**, **Show PIN**, **Regenerate PIN**
+(saves it and disconnects every app), **Start with Windows** (a Task Scheduler logon task
+with highest privileges; changing it needs admin rights), **Open config folder**, **Quit**.
+
+Apps find the agent by broadcasting `PCPULSE_DISCOVER` to UDP 8766; the agent answers
+`{"app":"pcpulse","name":"GAMING-PC","host":"192.168.1.20","port":8765,"v":1,"pin":true}`,
+with `host` set to its address on the interface the probe arrived on.
+
+```bash
+python -c "import socket;s=socket.socket(2,2);s.settimeout(2);s.sendto(b'PCPULSE_DISCOVER',('127.0.0.1',8766));print(s.recv(999))"
 ```
 
 ### Config and logs
