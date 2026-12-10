@@ -361,7 +361,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 python scripts\fetch_lhm.py                   # agent/lib/
 python scripts\make_icon.py                   # build/pcpulse.ico
 pyinstaller --noconfirm pcpulse_agent.spec    # dist/PCPulseAgent/PCPulseAgent.exe (one folder, no console)
-iscc /DAppVersion=0.1.0 installer\pcpulse_agent.iss   # installer/Output/PCPulseAgentSetup-0.1.0.exe
+iscc /DAppVersion=0.2.0 installer\pcpulse_agent.iss   # installer/Output/PCPulseAgentSetup-0.2.0.exe
 ```
 
 The installer:
@@ -411,7 +411,7 @@ until you run it as administrator.
 ```powershell
 cd app
 flutter build windows --release        # needs Visual Studio 2022, "Desktop development with C++"
-iscc installer\pcpulse_app.iss         # installer/Output/PCPulseAppSetup-1.0.0.exe (per-user, no admin)
+iscc installer\pcpulse_app.iss         # installer/Output/PCPulseAppSetup-1.1.0.exe (per-user, no admin)
 ```
 
 ### Signing the Android app
