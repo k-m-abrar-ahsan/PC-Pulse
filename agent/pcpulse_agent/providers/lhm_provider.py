@@ -34,9 +34,10 @@ WARN_NOT_ADMIN = (
     "logon task does this)."
 )
 WARN_PAWNIO = (
-    "CPU temperature is unavailable even with administrator rights. Install the PawnIO "
-    "driver (https://pawnio.eu), or run the LibreHardwareMonitor app once to install it, "
-    "then restart the agent."
+    "The CPU's own temperature sensor can't be read, even with administrator rights: the "
+    "PawnIO driver is missing. Any CPU temperature shown is an approximate motherboard "
+    'reading. To fix it, run the PC Pulse Agent installer again and tick "Install the '
+    'PawnIO driver" (or install it from https://pawnio.eu), then restart the agent.'
 )
 WARN_NO_LIB = (
     "Hardware sensor library not found, so temperatures, GPU and SSD health are "

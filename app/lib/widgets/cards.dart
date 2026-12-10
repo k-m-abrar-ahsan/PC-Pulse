@@ -98,6 +98,14 @@ class CpuCard extends StatelessWidget {
               text: 'Temperature unavailable',
               onTap: () => data.onShowWarnings?.call(context),
             ),
+          )
+        else if (data.snapshot.has('cpu_temp_approx'))
+          // Without the PawnIO driver the agent falls back to a motherboard (ACPI) sensor.
+          Center(
+            child: UnavailableHint(
+              text: 'Approximate temperature',
+              onTap: () => data.onShowWarnings?.call(context),
+            ),
           ),
         const SizedBox(height: 10),
         Wrap(spacing: 18, runSpacing: 8, children: [

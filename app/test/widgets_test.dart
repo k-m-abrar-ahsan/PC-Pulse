@@ -77,6 +77,15 @@ void main() {
       expect(find.text(kDash), findsNWidgets(2)); // clock and power
     });
 
+    testWidgets('CPU card marks an approximate temperature', (tester) async {
+      final json = fullSnapshotJson()..['capabilities'] = ['cpu_temp', 'cpu_temp_approx'];
+      await tester.pumpWidget(host(CpuCard(data: demoData(snapshot: Snapshot.fromJson(json)))));
+      expect(find.text('61°C'), findsOneWidget);
+      expect(find.text('Approximate temperature'), findsOneWidget);
+      await tester.pumpWidget(host(CpuCard(data: demoData())));
+      expect(find.text('Approximate temperature'), findsNothing);
+    });
+
     testWidgets('GPU card', (tester) async {
       await tester.pumpWidget(host(GpuCard(data: demoData(), index: 0)));
       expect(find.text('GPU'), findsOneWidget);

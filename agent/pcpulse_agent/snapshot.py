@@ -127,11 +127,27 @@ def merge_readings(readings: Sequence[Reading]) -> dict[str, Any]:
     }
 
 
-def capabilities_of(snap: dict[str, Any]) -> list[str]:
+def approx_fields(readings: Sequence[Reading]) -> set[str]:
+    """Merged fields (``"cpu.temp_c"``) whose value came from a provider that only
+    approximates them: the first reading with a value for the field decides."""
+    out = set()
+    for field in ("cpu.temp_c",):
+        section, key = field.split(".")
+        for r in readings:
+            if (r.get(section) or {}).get(key) is not None:
+                if field in (r.get("approx") or ()):
+                    out.add(field)
+                break
+    return out
+
+
+def capabilities_of(snap: dict[str, Any], approx: Iterable[str] = ()) -> list[str]:
     """What this PC can report, derived from the data actually read."""
     caps = []
     if snap["cpu"]["temp_c"] is not None:
         caps.append("cpu_temp")
+        if "cpu.temp_c" in approx:
+            caps.append("cpu_temp_approx")
     if snap["cpu"]["power_w"] is not None:
         caps.append("cpu_power")
     if snap["gpus"]:
@@ -177,7 +193,7 @@ class SnapshotBuilder:
 
         snap: dict[str, Any] = {"type": "stats", "v": SCHEMA_VERSION, "ts": int(time.time() * 1000)}
         snap.update(merge_readings(readings))
-        snap["capabilities"] = capabilities_of(snap)
+        snap["capabilities"] = capabilities_of(snap, approx_fields(readings))
         snap["warnings"] = list(dict.fromkeys(w for w in warnings if w))
         return snap
 

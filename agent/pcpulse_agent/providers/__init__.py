@@ -11,6 +11,7 @@ from .demo_provider import DemoProvider
 from .lhm_provider import LhmProvider
 from .nvml_provider import NvmlProvider
 from .psutil_provider import PsutilProvider
+from .thermal_zone_provider import ThermalZoneProvider
 
 __all__ = [
     "DemoProvider",
@@ -20,6 +21,7 @@ __all__ = [
     "PsutilProvider",
     "Reading",
     "SensorProvider",
+    "ThermalZoneProvider",
     "create_providers",
 ]
 
@@ -27,11 +29,13 @@ log = logging.getLogger(__name__)
 
 
 def _hardware_factories(cfg: Config) -> list[tuple[str, Callable[[], SensorProvider]]]:
-    """Providers in merge priority order: LHM, then NVML, then psutil."""
+    """Providers in merge priority order: LHM, NVML, psutil, then the ACPI thermal zones
+    (an approximate CPU temperature, used only when nothing better has one)."""
     return [
         ("lhm", LhmProvider),
         ("nvml", NvmlProvider),
         ("psutil", lambda: PsutilProvider(cfg)),
+        ("thermal_zone", ThermalZoneProvider),
     ]
 
 
