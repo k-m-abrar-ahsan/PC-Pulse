@@ -18,7 +18,7 @@ The full specification is in [docs/PRD.md](docs/PRD.md).
 | M5 | Dashboard: gauges, sparklines, cards, adaptive grid, three themes | **Done** |
 | M6 | Media (background, card, ambient) and ambient mode | **Done** |
 | M7 | Settings, thresholds, alerts (vibration and notifications) | **Done** (Android APK builds; the Windows app build needs Visual Studio) |
-| M8 | Packaging | Not started |
+| M8 | Packaging: PyInstaller agent, Inno Setup installers, APK signing | **Done** (installers not compiled here: no Inno Setup on this machine) |
 
 ## Agent
 
@@ -70,6 +70,7 @@ On start the agent prints its LAN address and PIN. Options:
 | `--no-tray` | Run in the console without a tray icon (default: tray icon) |
 | `--config PATH` | Use another config file |
 | `--log-level LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `--autostart on\|off` | Create or delete the Start with Windows task, then exit (needs admin) |
 
 Try it:
 
@@ -91,8 +92,9 @@ ruff format --check .
 
 The tray icon's tooltip shows the address and number of connected apps. Menu: status and
 warnings, address, PIN and client count, **Copy address**, **Show PIN**, **Regenerate PIN**
-(saves it and disconnects every app), **Start with Windows** (a Task Scheduler logon task
-with highest privileges; changing it needs admin rights), **Open config folder**, **Quit**.
+(saves it and disconnects every app), **Start with Windows** (a Task Scheduler task at your
+logon, with highest privileges, no time limit, also on battery; changing it needs admin
+rights), **Open config folder**, **Quit**.
 
 Apps find the agent by broadcasting `PCPULSE_DISCOVER` to UDP 8766; the agent answers
 `{"app":"pcpulse","name":"GAMING-PC","host":"192.168.1.20","port":8765,"v":1,"pin":true}`,
@@ -297,3 +299,111 @@ app/lib/
 Android: `MainActivity.kt` holds a Wi-Fi multicast lock while scanning (needed to receive
 broadcast replies) and lists the subnet broadcast addresses.
 
+
+## Packaging
+
+### Agent installer (Windows)
+
+Needs the dev environment plus PyInstaller, and [Inno Setup 6](https://jrsoftware.org/isdl.php)
+for the last step:
+
+```powershell
+cd agent
+pip install -e ".[dev,windows,package]"
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
+
+`package.ps1` runs, in order:
+
+```powershell
+python scripts\fetch_lhm.py                   # agent/lib/
+python scripts\make_icon.py                   # build/pcpulse.ico
+pyinstaller --noconfirm pcpulse_agent.spec    # dist/PCPulseAgent/PCPulseAgent.exe (one folder, no console)
+iscc /DAppVersion=0.1.0 installer\pcpulse_agent.iss   # installer/Output/PCPulseAgentSetup-0.1.0.exe
+```
+
+The installer:
+
+- installs to `C:\Program Files\PCPulse` with Start menu shortcuts (agent, logs, uninstall);
+- adds inbound firewall rules for `PCPulseAgent.exe` on **private** networks only, the
+  same as:
+
+  ```powershell
+  netsh advfirewall firewall add rule name="PC Pulse Agent (TCP)" dir=in action=allow protocol=TCP localport=8765 profile=private program="C:\Program Files\PCPulse\PCPulseAgent.exe"
+  netsh advfirewall firewall add rule name="PC Pulse Agent (UDP discovery)" dir=in action=allow protocol=UDP localport=8766 profile=private program="C:\Program Files\PCPulse\PCPulseAgent.exe"
+  ```
+
+  If Windows calls your home network "Public", switch it to Private (Settings → Network →
+  properties) or the app can't reach the agent;
+- creates the "PCPulse Agent" logon task (`PCPulseAgent.exe --autostart on`) and starts
+  the agent through it, elevated without a UAC prompt;
+- on uninstall, stops the agent and removes the task and the firewall rules, then asks
+  whether to delete `%APPDATA%\PCPulse` (settings, PIN, logs).
+
+Both choices (autostart, firewall) are checkboxes in the installer. Without autostart the
+agent runs unelevated, so CPU temperatures, motherboard fans and SSD health are missing
+until you run it as administrator.
+
+### First run
+
+1. Install the agent on the PC. The PC Pulse icon appears in the tray. Right-click it →
+   **Show PIN**.
+2. Install the app on the phone, open it, pick the PC from the list (or **Add manually**
+   with the address from the tray menu) and enter the PIN.
+3. If the tray menu shows a warning: "Not running as administrator" means the agent was
+   started without the logon task; "PawnIO" means installing the
+   [PawnIO](https://pawnio.eu) driver brings back the CPU temperature.
+
+### Windows app installer
+
+```powershell
+cd app
+flutter build windows --release        # needs Visual Studio 2022, "Desktop development with C++"
+iscc installer\pcpulse_app.iss         # installer/Output/PCPulseAppSetup-1.0.0.exe (per-user, no admin)
+```
+
+### Signing the Android app
+
+Create a keystore once and keep it (and its passwords) safe and out of git; Play and
+existing installs need the same key for every update:
+
+```bash
+keytool -genkey -v -keystore ~/pcpulse-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias pcpulse
+```
+
+Then create `app/android/key.properties` (git-ignored, like `*.jks`):
+
+```properties
+storePassword=<the keystore password>
+keyPassword=<the key password>
+keyAlias=pcpulse
+storeFile=C:/Users/<you>/pcpulse-release.jks
+```
+
+and build:
+
+```bash
+cd app
+flutter build apk --release --split-per-abi     # most phones: app-arm64-v8a-release.apk
+flutter build appbundle --release               # for Play
+```
+
+Without `key.properties` release builds fall back to the debug key, which is fine for
+side-loading onto your own phone. Install with `adb install build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`
+or by copying the APK to the phone.
+
+## Notes and choices
+
+Decisions where the PRD left room, so they're easy to revisit:
+
+- **Ambient dimming** is a black overlay on the app, not the system brightness (which
+  needs another permission on Android and doesn't exist on desktop).
+- **Stale** means no message for max(3 s, 2 × interval). After 3 × that without data the
+  app drops the socket and reconnects.
+- **`set_interval`** changes the agent's sample rate for every connected app (one sampler
+  for all), not per app.
+- **The `info` message** shape is this project's own (see the Protocol section).
+- **Disk activity** is the sum of the per-disk rates in the snapshot, summed in the app.
+- **Full screen** (immersive) is Android only; on Windows use the window's maximise button.
+- **Alerts** watch CPU and GPU temperature and load, drive usage and SSD temperature, and
+  only fire while the app is running (no background service).

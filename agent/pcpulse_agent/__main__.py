@@ -26,6 +26,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--no-tray", action="store_true", help="run in the console, without a tray icon")
     p.add_argument("--config", type=Path, help="config file (default: %%APPDATA%%\\PCPulse)")
     p.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
+    p.add_argument(
+        "--autostart",
+        choices=["on", "off"],
+        help="create (on) or delete (off) the Start with Windows task, then exit (needs admin)",
+    )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args(argv)
 
@@ -57,6 +62,12 @@ def _print(text: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.autostart:
+        from .autostart import set_enabled
+
+        ok, msg = set_enabled(args.autostart == "on")
+        _print(msg)
+        return 0 if ok else 1
     cfg, cfg_path = load_config(args.config)
     setup_logging(args.log_level, cfg_path.parent / "logs")
     if args.port:

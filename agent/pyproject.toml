@@ -26,6 +26,9 @@ dev = [
     "pytest-aiohttp>=1.0",
     "ruff>=0.6",
 ]
+package = [
+    "pyinstaller>=6.10",
+]
 
 [project.scripts]
 pcpulse-agent = "pcpulse_agent.__main__:main"
