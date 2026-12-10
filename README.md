@@ -14,10 +14,10 @@ The full specification is in [docs/PRD.md](docs/PRD.md).
 | M1 | Agent core: config, `SensorProvider`, psutil + demo providers, snapshot builder, HTTP/WebSocket server | **Done** |
 | M2 | Hardware sensors: `fetch_lhm.py`, LibreHardwareMonitor via pythonnet, NVML, admin and PawnIO warnings | **Done** (admin-only sensors still to be checked on an elevated run) |
 | M3 | Pairing and tray: UDP discovery, PIN auth, tray menu, Start with Windows, logging | **Done** |
-| M4 | App skeleton | Not started |
-| M5 | Dashboard visuals | Not started |
-| M6 | Media and ambient | Not started |
-| M7 | Settings and alerts | Not started |
+| M4 | App skeleton: discovery, pairing, WebSocket client with reconnect, stale state | **Done** |
+| M5 | Dashboard: gauges, sparklines, cards, adaptive grid, three themes | **Done** |
+| M6 | Media (background, card, ambient) and ambient mode | **Done** |
+| M7 | Settings, thresholds, alerts (vibration and notifications) | **Done** (Android APK builds; the Windows app build needs Visual Studio) |
 | M8 | Packaging | Not started |
 
 ## Agent
@@ -172,5 +172,128 @@ agent/pcpulse_agent/
   rates.py           counter deltas -> bytes/s
   platform_info.py   CPU/OS names, volume labels, drive -> physical disk mapping
   providers/         SensorProvider interface; lhm, nvml, psutil and demo providers
+  discovery.py       UDP discovery responder
+  runtime.py         Agent: sampler + server + discovery, PIN regeneration
+  tray.py            tray icon and menu
+  autostart.py       Start with Windows (Task Scheduler)
 agent/scripts/fetch_lhm.py   downloads LibreHardwareMonitorLib from NuGet
 ```
+
+## App
+
+Flutter 3.47 / Dart 3.13, for Android 8.0+ (API 26) and Windows 10/11.
+
+![Dashboard on a tablet](docs/screenshots/dashboard-neon-tablet.png)
+
+### Run for development
+
+```bash
+cd app
+flutter pub get
+flutter run                       # a connected Android phone, or -d windows
+```
+
+Start the agent first (`python -m pcpulse_agent --demo --no-tray` works for UI work). The
+app scans the network for agents; pick one and enter the PIN the agent printed (or shown
+in the tray menu). If discovery finds nothing (some routers block broadcasts), use
+**Add manually** with the PC's address and port. On Windows, **Connect to the agent on
+this PC** uses `127.0.0.1:8765`. The app remembers paired PCs and reconnects to the last
+one on start.
+
+The phone and the PC must be on the same network, and the Windows firewall must allow TCP
+8765 and UDP 8766 on private networks (the installer adds these rules; for a development
+run, allow Python when Windows asks, or add the rules from [Packaging](#packaging)).
+
+### Test and lint
+
+```bash
+cd app
+flutter analyze
+flutter test
+```
+
+`flutter test` covers the snapshot parser (full and sparse data), formatting, thresholds
+and colours, history, alerts (10 s hold, 5 min cooldown), discovery parsing, backoff and
+stale timing, settings JSON, the grid layout and playlist order, every card in every
+theme at phone and tablet widths and at 130% font size, the dashboard against a fake
+connection, and the WebSocket client against a fake agent (reconnect, wrong PIN, version
+mismatch). Two optional tests:
+
+```bash
+# The Dart client against the real Python agent (start it first with --demo):
+PCPULSE_AGENT=127.0.0.1:8765:<PIN> flutter test test/connection_test.dart
+
+# Render the screenshots in docs/screenshots:
+PCPULSE_SCREENSHOTS=../docs/screenshots flutter test test/screenshot_test.dart
+```
+
+### Build
+
+```bash
+flutter build apk --release --split-per-abi   # build/app/outputs/flutter-apk/app-<abi>-release.apk
+flutter build windows --release               # build/windows/x64/runner/Release/ (needs Visual Studio 2022 with "Desktop development with C++")
+```
+
+Release APKs are signed with the debug key unless `app/android/key.properties` exists
+(see [Signing the Android app](#signing-the-android-app)).
+
+### What it shows
+
+- **Header:** connection dot (green live, amber stale, red disconnected), PC name, uptime,
+  round-trip latency, a warnings badge (tap for the agent's warnings), ambient mode and
+  the menu (Media, Settings, switch PC).
+- **Cards:** CPU (temperature gauge, load, clock, power, per-core bars), one per GPU
+  (temperature, load, VRAM, power, hotspot, fan, clock), temperature history (60 s or
+  5 min), memory, storage (per drive usage, SSD temperature and life), network and disk
+  activity (rates with 60 s sparklines), fans. A value the PC can't read shows `—`, with
+  a hint that opens the agent's warning.
+- **Levels:** green, amber at the warning threshold, red at critical. Warning and
+  critical also show an icon and the words HIGH / CRITICAL, and critical cards pulse.
+- **Grid:** 2 columns under 640 dp, 3 under 1100 dp, else 4. Works in portrait and
+  landscape; text scales with the system font size (clamped to 80–130%).
+- **Connection:** reconnects with backoff 1, 2, 4, 8, then every 15 s, and right away when
+  the app returns to the foreground. Data older than max(3 s, 2 × interval) is marked
+  **STALE** and dimmed. A wrong PIN asks for the PIN again; a different data-contract
+  version asks you to update the agent.
+
+### Media and ambient mode
+
+Menu → **Media**: add GIFs, PNG, JPG or WebP from the device (copied into the app's own
+storage), or by URL. Each item has its own fit (fit, fill, stretch). Modes:
+
+- **Off**
+- **Background**: behind the cards, with opacity and blur.
+- **Card**: a media card in the grid.
+- **Ambient**: full screen media with a slim stats strip (CPU, GPU, RAM, network). Starts
+  from the header button, or by itself after N minutes without a touch (optional), with
+  an optional dimming overlay. Tap anywhere to go back.
+
+Several items rotate every N minutes, in order or shuffled.
+
+### Settings
+
+Theme (**Neon**, **Minimal**, **Retro**) and accent colour; °C / °F; bytes/s or bits/s;
+update interval (250 ms to 5 s, sent to the agent, which applies it to every app);
+warning and critical thresholds (CPU and GPU temperature, load, drive usage, SSD
+temperature); card order and visibility; keep the screen on; full screen (Android);
+orientation lock; alerts (vibration and/or a notification when a value stays critical for
+10 s, at most once per 5 minutes per value); paired PCs (rename, change PIN, forget).
+
+### Layout
+
+```text
+app/lib/
+  main.dart, app.dart     startup, theme, orientation, first screen
+  models/                 snapshot (data contract v1), paired PCs, discovery replies
+  services/               discovery (UDP), agent_api (pairing probe), agent_connection
+                          (WebSocket, reconnect, ping), alerts, media_store, platform_net
+  state/                  Riverpod providers, settings, thresholds, history buffers
+  screens/                connect, dashboard, media, settings, PIN dialog
+  widgets/                gauges, sparklines (CustomPainter), cards, grid, media, ambient
+  theme/                  Neon, Minimal and Retro themes
+  util/format.dart        units and number formatting
+```
+
+Android: `MainActivity.kt` holds a Wi-Fi multicast lock while scanning (needed to receive
+broadcast replies) and lists the subnet broadcast addresses.
+

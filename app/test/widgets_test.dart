@@ -1,0 +1,292 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pcpulse/models/agent_endpoint.dart';
+import 'package:pcpulse/models/snapshot.dart';
+import 'package:pcpulse/screens/dashboard_screen.dart';
+import 'package:pcpulse/services/agent_connection.dart';
+import 'package:pcpulse/state/app_settings.dart';
+import 'package:pcpulse/state/history.dart';
+import 'package:pcpulse/state/providers.dart';
+import 'package:pcpulse/theme/pulse_theme.dart';
+import 'package:pcpulse/util/format.dart';
+import 'package:pcpulse/widgets/ambient_view.dart';
+import 'package:pcpulse/widgets/cards.dart';
+import 'package:pcpulse/widgets/dash_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fixtures.dart';
+
+DashData demoData({Snapshot? snapshot, AppSettings settings = const AppSettings(), bool stale = false}) {
+  final s = snapshot ?? fullSnapshot();
+  final h = History();
+  for (var i = 0; i < 60; i++) {
+    h
+      ..add(Series.cpuTemp, 50.0 + i % 10)
+      ..add(Series.gpuTemp(0), 60.0 + i % 7)
+      ..add(Series.netDown, 1000.0 * i)
+      ..add(Series.netUp, 100.0 * i)
+      ..add(Series.diskRead, 5000.0 * (i % 5))
+      ..add(Series.diskWrite, 2000.0 * (i % 3));
+  }
+  return DashData(snapshot: s, history: h, settings: settings, stale: stale);
+}
+
+Widget host(Widget child, {ThemeId theme = ThemeId.neon, double width = 420}) => MaterialApp(
+      theme: PulseTheme.build(theme).toThemeData(),
+      home: Scaffold(
+        body: SingleChildScrollView(child: Center(child: SizedBox(width: width, child: child))),
+      ),
+    );
+
+void main() {
+  group('cards with demo data', () {
+    testWidgets('CPU card', (tester) async {
+      await tester.pumpWidget(host(CpuCard(data: demoData())));
+      expect(find.text('CPU'), findsOneWidget);
+      expect(find.text('61°C'), findsOneWidget);
+      expect(find.text('38% load'), findsOneWidget);
+      expect(find.text('4.45 GHz'), findsOneWidget);
+      expect(find.text('72 W'), findsOneWidget);
+      expect(find.text('AMD Ryzen 7 5800X'), findsOneWidget);
+      expect(find.text('CRITICAL'), findsNothing);
+    });
+
+    testWidgets('CPU card critical shows icon and text, not just colour', (tester) async {
+      await tester.pumpWidget(host(CpuCard(data: demoData(snapshot: fullSnapshot(cpuTemp: 96)))));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('CRITICAL'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_rounded), findsWidgets);
+      expect(find.byType(Pulse), findsOneWidget);
+    });
+
+    testWidgets('CPU card in °F', (tester) async {
+      await tester.pumpWidget(host(CpuCard(
+        data: demoData(settings: const AppSettings(tempUnit: TempUnit.fahrenheit)),
+      )));
+      expect(find.text('142°F'), findsOneWidget);
+    });
+
+    testWidgets('CPU card without temperature shows a dash hint', (tester) async {
+      await tester.pumpWidget(host(CpuCard(data: demoData(snapshot: sparseSnapshot()))));
+      expect(find.text('Temperature unavailable'), findsOneWidget);
+      expect(find.text('12%'), findsOneWidget);
+      expect(find.text(kDash), findsNWidgets(2)); // clock and power
+    });
+
+    testWidgets('GPU card', (tester) async {
+      await tester.pumpWidget(host(GpuCard(data: demoData(), index: 0)));
+      expect(find.text('GPU'), findsOneWidget);
+      expect(find.text('67°C'), findsOneWidget);
+      expect(find.text('88% load'), findsOneWidget);
+      expect(find.text('6.0 GB / 8.0 GB'), findsOneWidget);
+      expect(find.text('1650 RPM · 55%'), findsOneWidget);
+      expect(find.text('80°C'), findsOneWidget); // hotspot 79.5
+      expect(find.text('HIGH'), findsOneWidget); // 88% load is a warning
+    });
+
+    testWidgets('temperature history', (tester) async {
+      var toggled = false;
+      await tester.pumpWidget(host(TempHistoryCard(data: demoData(), onToggleRange: () => toggled = true)));
+      expect(find.text('TEMPERATURE'), findsOneWidget);
+      expect(find.text('60 S'), findsOneWidget);
+      expect(find.text('60 s ago'), findsOneWidget);
+      await tester.tap(find.text('60 S'));
+      expect(toggled, isTrue);
+      await tester.pumpWidget(host(TempHistoryCard(
+        data: demoData(settings: const AppSettings(tempHistoryLong: true)),
+      )));
+      expect(find.text('5 MIN'), findsOneWidget);
+    });
+
+    testWidgets('memory', (tester) async {
+      await tester.pumpWidget(host(MemoryCard(data: demoData())));
+      expect(find.text('39%'), findsOneWidget);
+      expect(find.text('12.5 GB / 32.0 GB'), findsOneWidget);
+      expect(find.text('Swap 0 B / 4.0 GB'), findsOneWidget);
+    });
+
+    testWidgets('storage with SSD health and a nearly full drive', (tester) async {
+      await tester.pumpWidget(host(StorageCard(data: demoData())));
+      expect(find.text('C:  System'), findsOneWidget);
+      expect(find.text('D:  Games'), findsOneWidget);
+      expect(find.text('Life 97%'), findsOneWidget);
+      expect(find.text('44°C'), findsOneWidget);
+      expect(find.text('92%'), findsOneWidget); // D: is 92% full: warning
+      expect(find.text('HIGH'), findsOneWidget);
+    });
+
+    testWidgets('storage without health data hints at the warning', (tester) async {
+      await tester.pumpWidget(host(StorageCard(data: demoData(snapshot: sparseSnapshot()))));
+      expect(find.text('SSD health unavailable'), findsOneWidget);
+    });
+
+    testWidgets('network in bytes and bits', (tester) async {
+      await tester.pumpWidget(host(NetworkCard(data: demoData())));
+      expect(find.text('2.3 MB/s'), findsOneWidget);
+      expect(find.text('80.0 KB/s'), findsOneWidget);
+      await tester.pumpWidget(host(NetworkCard(data: demoData(settings: const AppSettings(rateUnit: RateUnit.bits)))));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('19.7 Mb/s'), findsOneWidget);
+    });
+
+    testWidgets('disk activity sums the physical disks', (tester) async {
+      await tester.pumpWidget(host(DiskActivityCard(data: demoData())));
+      expect(find.text('1.0 MB/s'), findsOneWidget);
+      expect(find.text('512 KB/s'), findsOneWidget);
+    });
+
+    testWidgets('fans', (tester) async {
+      await tester.pumpWidget(host(FansCard(data: demoData())));
+      expect(find.text('CPU Fan'), findsOneWidget);
+      expect(find.text('1100 RPM'), findsOneWidget);
+    });
+
+    testWidgets('stale cards are dimmed and labelled', (tester) async {
+      await tester.pumpWidget(host(MemoryCard(data: demoData(stale: true))));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('STALE'), findsOneWidget);
+      final opacity = tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first);
+      expect(opacity.opacity, lessThan(1));
+    });
+
+    for (final theme in ThemeId.values) {
+      testWidgets('all cards render in the ${theme.name} theme on a phone and a tablet', (tester) async {
+        for (final width in [180.0, 420.0]) {
+          final d = demoData();
+          await tester.pumpWidget(host(
+            Column(children: [
+              CpuCard(data: d),
+              GpuCard(data: d, index: 0),
+              TempHistoryCard(data: d),
+              MemoryCard(data: d),
+              StorageCard(data: d),
+              NetworkCard(data: d),
+              DiskActivityCard(data: d),
+              FansCard(data: d),
+            ]),
+            theme: theme,
+            width: width,
+          ));
+          expect(tester.takeException(), isNull);
+        }
+      });
+    }
+
+    testWidgets('large system font (130%) still lays out', (tester) async {
+      await tester.pumpWidget(MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+        child: host(Column(children: [CpuCard(data: demoData()), StorageCard(data: demoData())]), width: 190),
+      ));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('dashboard', () {
+    test('entries follow order and visibility; one card per GPU; fans hidden without fans', () {
+      final two = fullSnapshotJson();
+      two['gpus'] = [...(two['gpus'] as List), {'name': 'iGPU'}];
+      final d = demoData(
+        snapshot: Snapshot.fromJson(two),
+        settings: const AppSettings(hiddenCards: {CardId.memory}),
+      );
+      final keys = buildDashboardEntries(d).map((e) => (e.key as ValueKey).value).toList();
+      expect(keys, ['cpu', 'gpu0', 'gpu1', 'temps', 'storage', 'net', 'disk', 'fans']);
+      final sparse = buildDashboardEntries(demoData(snapshot: sparseSnapshot()));
+      expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('fans')));
+      expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('gpu0')));
+    });
+
+    testWidgets('live dashboard from a (fake) connection', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const pc = PairedPc(name: 'GAMING-PC', host: '10.0.0.2', port: 8765, pin: '123456');
+      late FakeConnection conn;
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          connectionFactoryProvider.overrideWithValue((pc, interval, onState, onSnapshot) {
+            return conn = FakeConnection(pc: pc, onState: onState, onSnapshot: onSnapshot);
+          }),
+        ],
+        child: MaterialApp(
+          theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+          home: const DashboardScreen(pc: pc),
+        ),
+      ));
+      await tester.pump(); // first frame starts the connection
+      await tester.pump();
+      expect(find.text('GAMING-PC'), findsOneWidget);
+      expect(find.textContaining('Live'), findsOneWidget);
+      expect(find.textContaining('12 ms'), findsOneWidget);
+      expect(find.text('CPU'), findsOneWidget);
+
+      // Disconnect: the banner appears and the dot turns red.
+      conn.drop();
+      await tester.pump();
+      expect(find.textContaining('Reconnecting'), findsOneWidget);
+      expect(find.textContaining('Disconnected'), findsOneWidget);
+
+      // Wrong PIN takes over the screen.
+      conn.wrongPin();
+      await tester.pump();
+      expect(find.text('Wrong PIN'), findsOneWidget);
+      expect(find.text('Enter PIN'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox()); // dispose timers
+    });
+
+    testWidgets('ambient view shows the stats strip and exits on tap', (tester) async {
+      var exited = false;
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.retro).toThemeData(),
+        home: AmbientView(
+          snapshot: fullSnapshot(),
+          settings: const AppSettings(media: MediaSettings(mode: MediaMode.ambient, ambientDim: 0.5)),
+          stale: false,
+          onExit: () => exited = true,
+        ),
+      ));
+      expect(find.text('CPU'), findsOneWidget);
+      expect(find.text('GPU'), findsOneWidget);
+      expect(find.text('61°C'), findsOneWidget);
+      expect(find.text('Add a GIF or image in Media'), findsOneWidget);
+      await tester.tap(find.byType(AmbientView));
+      expect(exited, isTrue);
+    });
+  });
+}
+
+class FakeConnection extends AgentConnection {
+  FakeConnection({required super.pc, required super.onState, required super.onSnapshot});
+
+  @override
+  void start() {
+    final s = fullSnapshot();
+    onState(LinkState(
+      status: LinkStatus.connected,
+      pc: pc,
+      info: const AgentInfo(v: 1, name: 'GAMING-PC', agentVersion: '0.1.0'),
+      snapshot: s,
+      lastMessageAt: DateTime.now(),
+      latencyMs: 12,
+    ));
+    onSnapshot(s);
+  }
+
+  void drop() => onState(LinkState(
+        status: LinkStatus.reconnecting,
+        pc: pc,
+        snapshot: fullSnapshot(),
+        lastMessageAt: DateTime.now().subtract(const Duration(seconds: 10)),
+        retryAt: DateTime.now().add(const Duration(seconds: 4)),
+      ));
+
+  void wrongPin() => onState(LinkState(status: LinkStatus.failed, error: LinkError.wrongPin, pc: pc));
+
+  @override
+  void reconnectNow() {}
+
+  @override
+  void setInterval(int ms) {}
+}
