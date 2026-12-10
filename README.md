@@ -12,7 +12,7 @@ The full specification is in [docs/PRD.md](docs/PRD.md).
 | # | Milestone | State |
 | --- | --- | --- |
 | M1 | Agent core: config, `SensorProvider`, psutil + demo providers, snapshot builder, HTTP/WebSocket server | **Done** |
-| M2 | Hardware sensors (LibreHardwareMonitor, NVML) | Not started |
+| M2 | Hardware sensors: `fetch_lhm.py`, LibreHardwareMonitor via pythonnet, NVML, admin and PawnIO warnings | **Done** (admin-only sensors still to be checked on an elevated run) |
 | M3 | Pairing and tray (UDP discovery, tray menu) | Not started (PIN auth and file logging already work) |
 | M4 | App skeleton | Not started |
 | M5 | Dashboard visuals | Not started |
@@ -31,8 +31,33 @@ python -m venv .venv
 pip install -e ".[dev]"
 
 python -m pcpulse_agent --demo --no-tray      # synthetic data, works anywhere
-python -m pcpulse_agent --no-tray             # real sensors (psutil only until M2)
 ```
+
+### Real sensors on Windows
+
+```powershell
+cd agent
+pip install -e ".[dev,windows]"     # adds pythonnet, nvidia-ml-py, pystray, Pillow
+python scripts/fetch_lhm.py         # LibreHardwareMonitorLib + dependencies -> agent/lib/
+python -m pcpulse_agent --no-tray   # run from an *administrator* terminal for all sensors
+```
+
+Sensor sources, merged in this priority: **LibreHardwareMonitor** (CPU temperature, clock
+and power; every GPU; SSD temperature, life and data written; motherboard and cooler
+fans), then **NVML** (NVIDIA GPUs, no admin needed), then **psutil** (CPU load, memory,
+drives, disk and network rates, uptime, battery). A source that fails to load is logged
+and skipped.
+
+- **Without admin rights** the agent still runs: GPU load and memory, drives and rates
+  work, but CPU temperature/clock/power, motherboard fans and SSD health are `null` and
+  the snapshot carries a "Not running as administrator" warning.
+- **With admin rights but no CPU temperature**, the warning asks you to install the
+  [PawnIO](https://pawnio.eu) driver (or run the LibreHardwareMonitor app once).
+- `fetch_lhm.py` takes the latest stable package, or `--version 0.9.6`. It reads every
+  `.nuspec` for dependencies and copies the net472 build of each (else the nearest older
+  net4x, else netstandard2.0). `agent/lib/` is git-ignored. Set `PCPULSE_LIB_DIR` to load
+  the DLLs from somewhere else.
+- Linux (best effort): psutil temperatures and fans plus NVML; no LHM.
 
 On start the agent prints its LAN address and PIN. Options:
 
@@ -131,5 +156,6 @@ agent/pcpulse_agent/
   server.py          aiohttp HTTP + WebSocket
   rates.py           counter deltas -> bytes/s
   platform_info.py   CPU/OS names, volume labels, drive -> physical disk mapping
-  providers/         SensorProvider interface, psutil and demo providers
+  providers/         SensorProvider interface; lhm, nvml, psutil and demo providers
+agent/scripts/fetch_lhm.py   downloads LibreHardwareMonitorLib from NuGet
 ```

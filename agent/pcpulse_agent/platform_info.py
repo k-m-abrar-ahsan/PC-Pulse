@@ -19,6 +19,20 @@ log = logging.getLogger(__name__)
 IS_WINDOWS = sys.platform == "win32"
 
 
+def is_admin() -> bool:
+    """True when running elevated (Windows) or as root (elsewhere)."""
+    try:
+        if IS_WINDOWS:
+            import ctypes
+
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        import os
+
+        return os.geteuid() == 0
+    except Exception:
+        return False
+
+
 def _reg_values(key_path: str, *names: str) -> dict[str, object]:
     import winreg
 

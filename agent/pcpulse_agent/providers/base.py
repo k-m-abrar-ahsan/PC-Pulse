@@ -13,7 +13,15 @@ Reading = dict[str, Any]
 
 
 class ProviderUnavailable(Exception):
-    """Raised by :meth:`SensorProvider.open` when the source can't be used on this machine."""
+    """Raised by :meth:`SensorProvider.open` when the source can't be used on this machine.
+
+    With ``warn=False`` the reason is only logged (e.g. "no NVIDIA GPU", which is normal);
+    otherwise it is also shown to the user in the snapshot's ``warnings``.
+    """
+
+    def __init__(self, message: str, *, warn: bool = True) -> None:
+        super().__init__(message)
+        self.warn = warn
 
 
 class SensorProvider(ABC):

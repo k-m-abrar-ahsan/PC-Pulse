@@ -8,10 +8,14 @@ from collections.abc import Callable
 from ..config import Config
 from .base import ProviderUnavailable, Reading, SensorProvider
 from .demo_provider import DemoProvider
+from .lhm_provider import LhmProvider
+from .nvml_provider import NvmlProvider
 from .psutil_provider import PsutilProvider
 
 __all__ = [
     "DemoProvider",
+    "LhmProvider",
+    "NvmlProvider",
     "ProviderUnavailable",
     "PsutilProvider",
     "Reading",
@@ -24,8 +28,11 @@ log = logging.getLogger(__name__)
 
 def _hardware_factories(cfg: Config) -> list[tuple[str, Callable[[], SensorProvider]]]:
     """Providers in merge priority order: LHM, then NVML, then psutil."""
-    # LhmProvider and NvmlProvider are added in milestone M2.
-    return [("psutil", lambda: PsutilProvider(cfg))]
+    return [
+        ("lhm", LhmProvider),
+        ("nvml", NvmlProvider),
+        ("psutil", lambda: PsutilProvider(cfg)),
+    ]
 
 
 def create_providers(cfg: Config, demo: bool = False) -> tuple[list[SensorProvider], list[str]]:
@@ -42,7 +49,7 @@ def create_providers(cfg: Config, demo: bool = False) -> tuple[list[SensorProvid
             p.open()
         except ProviderUnavailable as exc:
             log.info("Provider %s unavailable: %s", name, exc)
-            if str(exc):
+            if exc.warn and str(exc):
                 warnings.append(str(exc))
             continue
         except Exception as exc:
