@@ -39,7 +39,22 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   void updateMedia(MediaSettings Function(MediaSettings m) change) =>
       update((s) => s.copyWith(media: change(s.media)));
+
+  void updateDisplay(DisplaySettings Function(DisplaySettings d) change) =>
+      update((s) => s.copyWith(display: change(s.display)));
 }
+
+/// Whether the dashboard is in display mode (full screen, chosen cards only).
+class DisplayModeNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.read(settingsProvider).display.startOnLaunch;
+
+  void enter() => state = true;
+
+  void exit() => state = false;
+}
+
+final displayModeProvider = NotifierProvider<DisplayModeNotifier, bool>(DisplayModeNotifier.new);
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
 

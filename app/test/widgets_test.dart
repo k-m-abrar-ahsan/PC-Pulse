@@ -13,6 +13,7 @@ import 'package:pcpulse/util/format.dart';
 import 'package:pcpulse/widgets/ambient_view.dart';
 import 'package:pcpulse/widgets/cards.dart';
 import 'package:pcpulse/widgets/dash_card.dart';
+import 'package:pcpulse/widgets/display_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures.dart';
@@ -234,6 +235,95 @@ void main() {
       expect(find.text('Enter PIN'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox()); // dispose timers
+    });
+
+    testWidgets('display mode: chosen cards only, no header; tap shows Exit', (tester) async {
+      var exited = false;
+      var edited = false;
+      final d = demoData();
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+        home: DisplayView(
+          entries: buildDashboardEntries(d, ids: const [CardId.cpu, CardId.memory]),
+          settings: const DisplaySettings(),
+          title: 'GAMING-PC',
+          status: 'Live',
+          live: true,
+          onExit: () => exited = true,
+          onEdit: () => edited = true,
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      expect(find.text('CPU'), findsOneWidget);
+      expect(find.text('MEMORY'), findsOneWidget);
+      expect(find.text('NETWORK'), findsNothing);
+      expect(find.byIcon(Icons.more_vert), findsNothing);
+      // The cards fill the screen: scaled up from their natural width.
+      // (getRect includes the FittedBox scale; getSize would not.)
+      final cpu = tester.getRect(find.byType(CpuCard));
+      expect(cpu.height, greaterThan(450)); // ~349 natural, on a 800 x 600 test screen
+      expect(cpu.bottom, lessThanOrEqualTo(600)); // and nothing runs off the screen
+
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('GAMING-PC  ·  Live'), findsOneWidget);
+      await tester.tap(find.text('Edit'));
+      expect(edited, isTrue);
+      await tester.tap(find.text('Exit'));
+      expect(exited, isTrue);
+
+      // Controls hide again by themselves.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.getTopLeft(find.text('Exit')).dy, lessThan(0));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('display mode shows a status pill when not live', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.minimal).toThemeData(),
+        home: DisplayView(
+          entries: buildDashboardEntries(demoData(stale: true), ids: const [CardId.cpu]),
+          settings: const DisplaySettings(dim: 0.4),
+          title: 'GAMING-PC',
+          status: 'Reconnecting…',
+          live: false,
+          onExit: () {},
+          onEdit: () {},
+        ),
+      ));
+      expect(find.text('Reconnecting…'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('dashboard enters and leaves display mode', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const pc = PairedPc(name: 'GAMING-PC', host: '10.0.0.2', port: 8765, pin: '123456');
+      final container = ProviderContainer(overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        connectionFactoryProvider.overrideWithValue(
+          (pc, interval, onState, onSnapshot) => FakeConnection(pc: pc, onState: onState, onSnapshot: onSnapshot),
+        ),
+      ]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(theme: PulseTheme.build(ThemeId.neon).toThemeData(), home: const DashboardScreen(pc: pc)),
+      ));
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.byTooltip('Display mode'));
+      await tester.pump();
+      expect(find.byType(DisplayView), findsOneWidget);
+      expect(find.text('STORAGE'), findsNothing); // not in the default display cards
+      container.read(displayModeProvider.notifier).exit();
+      await tester.pump();
+      expect(find.byType(DisplayView), findsNothing);
+      expect(find.text('STORAGE'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('ambient view shows the stats strip and exits on tap', (tester) async {

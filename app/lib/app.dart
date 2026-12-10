@@ -1,12 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'screens/connect_screen.dart';
 import 'screens/dashboard_screen.dart';
-import 'state/app_settings.dart';
+import 'services/system_ui.dart';
 import 'state/providers.dart';
 import 'theme/pulse_theme.dart';
 
@@ -21,24 +18,14 @@ class _PulseAppState extends ConsumerState<PulseApp> {
   @override
   void initState() {
     super.initState();
-    _applySystemUi(ref.read(settingsProvider));
+    applySystemUi(ref.read(settingsProvider));
     ref.read(alertServiceProvider).init();
-  }
-
-  void _applySystemUi(AppSettings s) {
-    if (!Platform.isAndroid) return;
-    SystemChrome.setPreferredOrientations(switch (s.orientation) {
-      OrientationLock.auto => const [],
-      OrientationLock.portrait => const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown],
-      OrientationLock.landscape => const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
-    });
-    SystemChrome.setEnabledSystemUIMode(s.immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(settingsProvider, (prev, next) {
-      if (prev?.orientation != next.orientation || prev?.immersive != next.immersive) _applySystemUi(next);
+      if (prev?.orientation != next.orientation || prev?.immersive != next.immersive) applySystemUi(next);
     });
     final theme = ref.watch(settingsProvider.select((s) => s.theme));
     final accent = ref.watch(settingsProvider.select((s) => s.accents[s.theme]));

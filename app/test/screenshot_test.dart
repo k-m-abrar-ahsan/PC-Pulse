@@ -138,6 +138,42 @@ void main() {
     await shoot(tester, 'dashboard-neon-tablet', app(hot), const Size(1280, 800), dpr: 1.5);
     await shoot(tester, 'dashboard-minimal-phone', app(const AppSettings(theme: ThemeId.minimal)), const Size(412, 915));
     await shoot(tester, 'dashboard-retro-landscape', app(const AppSettings(theme: ThemeId.retro)), const Size(915, 412));
+    // Display mode, entered through the provider.
+    Widget display(DisplaySettings d, {ThemeId theme = ThemeId.neon}) {
+      prefs.setString('settings.v1', '');
+      return ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          settingsProvider.overrideWith(() => _FixedSettings(AppSettings(theme: theme, display: d))),
+          displayModeProvider.overrideWith(_DisplayOn.new),
+          connectionFactoryProvider.overrideWithValue(
+            (pc, interval, onState, onSnapshot) => ShotConnection(pc: pc, onState: onState, onSnapshot: onSnapshot),
+          ),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: PulseTheme.build(theme).toThemeData(),
+          home: const DashboardScreen(pc: pc),
+        ),
+      );
+    }
+
+    await shoot(tester, 'display-landscape-4', display(const DisplaySettings()), const Size(915, 412));
+    await shoot(tester, 'display-portrait-4', display(const DisplaySettings()), const Size(412, 915));
+    await shoot(
+      tester,
+      'display-landscape-2',
+      display(const DisplaySettings(cards: [CardId.cpu, CardId.gpu]), theme: ThemeId.retro),
+      const Size(915, 412),
+    );
+    await shoot(
+      tester,
+      'display-portrait-6',
+      display(const DisplaySettings(cards: [
+        CardId.cpu, CardId.gpu, CardId.memory, CardId.storage, CardId.network, CardId.diskActivity,
+      ]), theme: ThemeId.minimal),
+      const Size(412, 915),
+    );
     await shoot(
       tester,
       'ambient',
@@ -149,6 +185,11 @@ void main() {
     );
     addTearDown(tester.view.reset);
   }, skip: outDir == null);
+}
+
+class _DisplayOn extends DisplayModeNotifier {
+  @override
+  bool build() => true;
 }
 
 class _FixedSettings extends SettingsNotifier {

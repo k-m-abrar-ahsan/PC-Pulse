@@ -335,6 +335,29 @@ void main() {
       expect(s.cardOrder.toSet(), CardId.values.toSet());
     });
 
+    test('display settings round trip and defaults', () {
+      final s = const AppSettings().copyWith(
+        display: const DisplaySettings(
+          cards: [CardId.network, CardId.cpu],
+          columns: 2,
+          orientation: OrientationLock.landscape,
+          pixelShift: false,
+          dim: 0.3,
+          startOnLaunch: true,
+        ),
+      );
+      final back = AppSettings.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>).display;
+      expect(back.cards, [CardId.network, CardId.cpu]);
+      expect((back.columns, back.orientation, back.pixelShift, back.dim, back.startOnLaunch),
+          (2, OrientationLock.landscape, false, 0.3, true));
+      // Settings saved before display mode existed get the defaults.
+      expect(AppSettings.fromJson({}).display.cards, const DisplaySettings().cards);
+      final odd = DisplaySettings.fromJson({'cards': ['cpu', 'bogus', 'cpu'], 'columns': 9, 'dim': 5});
+      expect(odd.cards, [CardId.cpu]);
+      expect(odd.columns, 4);
+      expect(odd.dim, 0.7);
+    });
+
     test('media card is visible only in card mode', () {
       const s = AppSettings();
       expect(s.visibleCards, isNot(contains(CardId.media)));
@@ -365,6 +388,16 @@ void main() {
       expect((plan[2] as GridEntry).key, const ValueKey('fans'));
       // On a wide screen nothing is full width.
       expect(planLayout(entries, 4).length, 1);
+    });
+
+    test('display mode columns: portrait stacks, landscape spreads', () {
+      expect(displayColumns(1, const Size(400, 800)), 1);
+      expect(displayColumns(2, const Size(400, 850)), 1); // portrait phone, 2 cards: one above the other
+      expect(displayColumns(4, const Size(400, 850)), 2); // 2 x 2
+      expect(displayColumns(4, const Size(900, 400)), 4); // landscape phone: one row
+      expect(displayColumns(3, const Size(900, 400)), 3);
+      expect(displayColumns(6, const Size(1280, 800)), 3); // tablet: 3 x 2
+      expect(displayColumns(9, const Size(400, 850)), 3); // 3 x 3
     });
 
     test('playlist order and shuffle', () {

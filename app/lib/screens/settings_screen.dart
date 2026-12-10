@@ -8,6 +8,7 @@ import '../state/providers.dart';
 import '../state/thresholds.dart';
 import '../theme/pulse_theme.dart';
 import '../util/format.dart';
+import 'display_settings_screen.dart';
 import 'media_screen.dart';
 import 'pin_dialog.dart';
 
@@ -175,6 +176,13 @@ class SettingsScreen extends ConsumerWidget {
           subtitle: const Text('Show, hide and reorder'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const CardsScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.fullscreen_rounded),
+          title: const Text('Display mode'),
+          subtitle: const Text('Full-screen dashboard with the cards you choose'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DisplaySettingsScreen())),
         ),
         ListTile(
           leading: const Icon(Icons.image_outlined),

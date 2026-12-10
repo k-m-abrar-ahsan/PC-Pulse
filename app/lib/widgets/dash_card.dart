@@ -36,6 +36,17 @@ class DashData {
 
 /// The frame shared by all cards: title row, stale dimming, and a gentle pulse plus a
 /// warning icon when something is critical (so colour is never the only signal).
+/// Marks a subtree whose cards get a fixed size (display mode): they then fill it and centre
+/// their contents below the title instead of taking their natural height.
+class CardFill extends InheritedWidget {
+  const CardFill({super.key, required super.child});
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<CardFill>() != null;
+
+  @override
+  bool updateShouldNotify(CardFill oldWidget) => false;
+}
+
 class DashCard extends StatelessWidget {
   const DashCard({
     super.key,
@@ -60,7 +71,8 @@ class DashCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PulseTheme.of(context);
     final levelColor = t.levels.of(level);
-    final card = Container(
+    final fillMode = CardFill.of(context);
+    Widget frame(bool fill) => Container(
       decoration: BoxDecoration(
         color: t.card,
         borderRadius: BorderRadius.circular(t.id == ThemeId.retro ? 4 : 18),
@@ -72,7 +84,7 @@ class DashCard extends StatelessWidget {
       padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Row(
             children: [
@@ -96,10 +108,19 @@ class DashCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          child,
+          if (fill)
+            // The body takes its natural height (bodies are Columns that would stretch) and
+            // sits in the middle of the space under the title.
+            Expanded(child: OverflowBox(minHeight: 0, maxHeight: double.infinity, child: child))
+          else
+            child,
         ],
       ),
     );
+    // In fill mode, fill only when the height is fixed (it is measured unbounded first).
+    final card = fillMode
+        ? LayoutBuilder(builder: (context, c) => frame(c.hasBoundedHeight))
+        : frame(false);
     return RepaintBoundary(
       child: AnimatedOpacity(
         opacity: stale ? 0.45 : 1,

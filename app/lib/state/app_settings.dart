@@ -121,6 +121,77 @@ class MediaSettings {
   }
 }
 
+/// Display mode: the phone as a dedicated, full-screen dashboard.
+class DisplaySettings {
+  const DisplaySettings({
+    this.cards = const [CardId.cpu, CardId.gpu, CardId.memory, CardId.network],
+    this.columns = 0,
+    this.orientation = OrientationLock.auto,
+    this.pixelShift = true,
+    this.dim = 0.0,
+    this.startOnLaunch = false,
+  });
+
+  /// The cards to show, in order. `gpu` expands to one card per GPU.
+  final List<CardId> cards;
+
+  /// 0 = pick the column count that makes the cards largest.
+  final int columns;
+  final OrientationLock orientation;
+
+  /// Moves everything a few pixels every couple of minutes (OLED burn-in).
+  final bool pixelShift;
+
+  /// 0 (none) .. 0.7 dark overlay, for a display left on at night.
+  final double dim;
+
+  /// Open straight into display mode when the app starts.
+  final bool startOnLaunch;
+
+  DisplaySettings copyWith({
+    List<CardId>? cards,
+    int? columns,
+    OrientationLock? orientation,
+    bool? pixelShift,
+    double? dim,
+    bool? startOnLaunch,
+  }) =>
+      DisplaySettings(
+        cards: cards ?? this.cards,
+        columns: columns ?? this.columns,
+        orientation: orientation ?? this.orientation,
+        pixelShift: pixelShift ?? this.pixelShift,
+        dim: dim ?? this.dim,
+        startOnLaunch: startOnLaunch ?? this.startOnLaunch,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'cards': cards.map((c) => c.name).toList(),
+        'columns': columns,
+        'orientation': orientation.name,
+        'pixel_shift': pixelShift,
+        'dim': dim,
+        'start_on_launch': startOnLaunch,
+      };
+
+  factory DisplaySettings.fromJson(Map<String, dynamic> j) {
+    const d = DisplaySettings();
+    return DisplaySettings(
+      cards: j['cards'] is List
+          ? <CardId>{
+              for (final n in j['cards'] as List)
+                if (CardId.values.any((c) => c.name == n)) CardId.values.byName(n as String),
+            }.toList()
+          : d.cards,
+      columns: j['columns'] is num ? (j['columns'] as num).toInt().clamp(0, 4) : d.columns,
+      orientation: _enum(OrientationLock.values, j['orientation'], d.orientation),
+      pixelShift: j['pixel_shift'] is bool ? j['pixel_shift'] as bool : d.pixelShift,
+      dim: j['dim'] is num ? (j['dim'] as num).toDouble().clamp(0.0, 0.7) : d.dim,
+      startOnLaunch: j['start_on_launch'] == true,
+    );
+  }
+}
+
 /// Refresh intervals offered in Settings (the agent accepts 250-5000 ms).
 const List<int> kIntervalChoices = [250, 500, 1000, 2000, 5000];
 
@@ -141,6 +212,7 @@ class AppSettings {
     this.alertNotify = false,
     this.tempHistoryLong = false,
     this.media = const MediaSettings(),
+    this.display = const DisplaySettings(),
   });
 
   final ThemeId theme;
@@ -162,6 +234,7 @@ class AppSettings {
   /// Temperature history shows 5 minutes instead of 60 s.
   final bool tempHistoryLong;
   final MediaSettings media;
+  final DisplaySettings display;
 
   bool get alertsEnabled => alertVibrate || alertNotify;
 
@@ -187,6 +260,7 @@ class AppSettings {
     bool? alertNotify,
     bool? tempHistoryLong,
     MediaSettings? media,
+    DisplaySettings? display,
   }) =>
       AppSettings(
         theme: theme ?? this.theme,
@@ -204,6 +278,7 @@ class AppSettings {
         alertNotify: alertNotify ?? this.alertNotify,
         tempHistoryLong: tempHistoryLong ?? this.tempHistoryLong,
         media: media ?? this.media,
+        display: display ?? this.display,
       );
 
   Map<String, dynamic> toJson() => {
@@ -222,6 +297,7 @@ class AppSettings {
         'alert_notify': alertNotify,
         'temp_history_long': tempHistoryLong,
         'media': media.toJson(),
+        'display': display.toJson(),
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -269,6 +345,9 @@ class AppSettings {
       media: j['media'] is Map
           ? MediaSettings.fromJson((j['media'] as Map).cast<String, dynamic>())
           : d.media,
+      display: j['display'] is Map
+          ? DisplaySettings.fromJson((j['display'] as Map).cast<String, dynamic>())
+          : d.display,
     );
   }
 }

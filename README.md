@@ -258,6 +258,26 @@ Release APKs are signed with the debug key unless `app/android/key.properties` e
   **STALE** and dimmed. A wrong PIN asks for the PIN again; a different data-contract
   version asks you to update the agent.
 
+### Display mode
+
+For a phone left on the desk as a dedicated PC display. Tap the full-screen button in the
+header (or Settings → Display mode → **Start display mode**):
+
+- only the cards you picked for display mode (separate from the dashboard's own list),
+  in equal cells, each scaled up to fill its cell, so numbers read from across the room;
+- no header, menu, status bar or navigation bar; the screen stays on and it never turns
+  into ambient mode;
+- **tap** anywhere to show Exit and Edit for 4 seconds; the back gesture also exits;
+- when the link drops, a small "Reconnecting…" pill appears in a corner (and cards show
+  STALE).
+
+Settings → Display mode: the cards (tick and drag to reorder), columns (Auto picks the
+count that makes the cards largest for the screen's shape), orientation, start in display
+mode when the app opens, burn-in protection (shifts everything up to 3 px every 2 minutes),
+and dimming.
+
+![Display mode, landscape](docs/screenshots/display-landscape-4.png)
+
 ### Media and ambient mode
 
 Menu → **Media**: add GIFs, PNG, JPG or WebP from the device (copied into the app's own

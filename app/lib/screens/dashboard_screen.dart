@@ -8,6 +8,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../models/agent_endpoint.dart';
 import '../models/snapshot.dart';
 import '../services/agent_connection.dart';
+import '../services/system_ui.dart';
 import '../state/app_settings.dart';
 import '../state/providers.dart';
 import '../theme/pulse_theme.dart';
@@ -16,9 +17,11 @@ import '../widgets/ambient_view.dart';
 import '../widgets/cards.dart';
 import '../widgets/dash_card.dart';
 import '../widgets/dashboard_grid.dart';
+import '../widgets/display_view.dart';
 import '../widgets/gauges.dart';
 import '../widgets/media_view.dart';
 import 'connect_screen.dart';
+import 'display_settings_screen.dart';
 import 'media_screen.dart';
 import 'pin_dialog.dart';
 import 'settings_screen.dart';
@@ -38,11 +41,11 @@ void showWarningsDialog(BuildContext context, List<String> warnings) {
   );
 }
 
-/// Builds the visible cards, in the user's order.
-List<GridEntry> buildDashboardEntries(DashData data, {VoidCallback? onToggleRange}) {
+/// Builds the cards [ids] (default: the dashboard's visible cards), in that order.
+List<GridEntry> buildDashboardEntries(DashData data, {List<CardId>? ids, VoidCallback? onToggleRange}) {
   final s = data.snapshot;
   final entries = <GridEntry>[];
-  for (final id in data.settings.visibleCards) {
+  for (final id in ids ?? data.settings.visibleCards) {
     switch (id) {
       case CardId.cpu:
         entries.add(GridEntry(key: const ValueKey('cpu'), weight: 5, child: CpuCard(data: data)));
@@ -124,7 +127,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
     });
     _ambient = ref.read(settingsProvider).media.mode == MediaMode.ambient;
     _resetIdle();
-    _applyWakelock(ref.read(settingsProvider).keepScreenOn);
+    _applyScreen();
+  }
+
+  bool get _display => ref.read(displayModeProvider);
+
+  /// System bars, orientation and wakelock for the current mode.
+  void _applyScreen() {
+    final s = ref.read(settingsProvider);
+    if (_display) {
+      applyDisplaySystemUi(s.display);
+      _applyWakelock(true);
+    } else {
+      applySystemUi(s);
+      _applyWakelock(s.keepScreenOn);
+    }
   }
 
   @override
@@ -140,7 +157,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
     if (state == AppLifecycleState.resumed) {
       // Back from the background or the screen was off: check the link right away.
       ref.read(connectionProvider.notifier).reconnectNow();
-      _applyWakelock(ref.read(settingsProvider).keepScreenOn);
+      _applyScreen();
     }
   }
 
@@ -151,6 +168,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
   /// Ambient starts after N minutes without a touch (or returns to it, in ambient mode).
   void _resetIdle() {
     _idle?.cancel();
+    if (_display) return; // display mode never turns into ambient
     final m = ref.read(settingsProvider).media;
     Duration? after;
     if (m.mode == MediaMode.ambient) {
@@ -160,7 +178,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
     }
     if (after != null) {
       _idle = Timer(after, () {
-        if (mounted) setState(() => _ambient = true);
+        if (mounted && !_display) setState(() => _ambient = true);
       });
     }
   }
@@ -171,6 +189,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
   }
 
   Future<void> _switchPc() async {
+    if (_display) ref.read(displayModeProvider.notifier).exit();
     ref.read(connectionProvider.notifier).disconnect();
     ref.read(pairedPcsProvider.notifier).clearLast();
     await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => const ConnectScreen()));
@@ -178,8 +197,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(settingsProvider.select((s) => s.keepScreenOn), (_, on) => _applyWakelock(on));
+    ref.listen(settingsProvider.select((s) => (s.keepScreenOn, s.display.orientation)), (_, _) => _applyScreen());
     ref.listen(settingsProvider.select((s) => s.media), (_, _) => _resetIdle());
+    ref.listen(displayModeProvider, (_, on) {
+      if (on) _ambient = false;
+      _applyScreen();
+      _resetIdle();
+    });
+    final display = ref.watch(displayModeProvider);
     final link = ref.watch(connectionProvider);
     final settings = ref.watch(settingsProvider);
     final stale = ref.watch(isStaleProvider);
@@ -192,7 +217,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
     if (snap == null) {
       return _ConnectingPanel(pc: widget.pc, link: link, onCancel: _switchPc);
     }
-    if (_ambient) {
+    if (_ambient && !display) {
       return AmbientView(snapshot: snap, settings: settings, stale: stale, onExit: _exitAmbient);
     }
 
@@ -211,6 +236,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
       onToggleRange: () => ref.read(settingsProvider.notifier).update((s) => s.copyWith(tempHistoryLong: !s.tempHistoryLong)),
     );
     final m = settings.media;
+
+    if (display) {
+      final connected = link.status == LinkStatus.connected;
+      return DisplayView(
+        entries: buildDashboardEntries(data, ids: settings.display.cards),
+        settings: settings.display,
+        title: link.info?.name ?? widget.pc.name,
+        status: !connected ? 'Reconnecting…' : (stale ? 'Stale data' : 'Live'),
+        live: connected && !stale,
+        onExit: () => ref.read(displayModeProvider.notifier).exit(),
+        onEdit: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DisplaySettingsScreen())),
+      );
+    }
 
     return Scaffold(
       body: Listener(
@@ -237,6 +275,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
                 onSettings: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
                 onSwitch: _switchPc,
                 onAmbient: m.items.isEmpty ? null : () => setState(() => _ambient = true),
+                onDisplay: () => ref.read(displayModeProvider.notifier).enter(),
               ),
               if (link.status != LinkStatus.connected) const _ReconnectBanner(),
               Expanded(child: DashboardGrid(entries: entries)),
@@ -259,6 +298,7 @@ class _HeaderBar extends ConsumerWidget {
     required this.onMedia,
     required this.onSettings,
     required this.onSwitch,
+    required this.onDisplay,
     this.onAmbient,
   });
 
@@ -270,6 +310,7 @@ class _HeaderBar extends ConsumerWidget {
   final VoidCallback onMedia;
   final VoidCallback onSettings;
   final VoidCallback onSwitch;
+  final VoidCallback onDisplay;
   final VoidCallback? onAmbient;
 
   @override
@@ -322,6 +363,7 @@ class _HeaderBar extends ConsumerWidget {
           ),
         if (onAmbient != null)
           IconButton(tooltip: 'Ambient mode', onPressed: onAmbient, icon: const Icon(Icons.nightlight_round)),
+        IconButton(tooltip: 'Display mode', onPressed: onDisplay, icon: const Icon(Icons.fullscreen_rounded)),
         PopupMenuButton<String>(
           tooltip: 'Menu',
           onSelected: (v) => switch (v) {
