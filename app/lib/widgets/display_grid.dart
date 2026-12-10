@@ -5,7 +5,10 @@ import 'package:flutter/widgets.dart';
 
 /// Display mode's grid: equal cells, row by row (a short last row's cards share its full
 /// width), every card stretched to its cell and scaled up by the *same* factor, so gauges,
-/// numbers and titles are the same size everywhere and line up across a row.
+/// numbers and titles are the same size everywhere.
+///
+/// Card contents (in a [DisplayBodySlot]) are centred per row: the row's tallest card is
+/// centred in its cell and the others get the same offset, so gauges in a row line up.
 ///
 /// Each card is measured at [baseWidth] and widened until its natural height fits its cell's
 /// shape; the common scale is the smallest that lets every card fit.
@@ -38,6 +41,13 @@ class DisplayGrid extends MultiChildRenderObjectWidget {
 class DisplayGridParentData extends ContainerBoxParentData<RenderBox> {
   /// The cell this child fills (offset is the cell's top left).
   Size cell = Size.zero;
+
+  /// How far this card's contents move down (in its own, unscaled units) so the row's
+  /// contents are centred together.
+  double contentShift = 0;
+
+  /// The body slots inside this card, repainted when [contentShift] changes.
+  final Set<RenderDisplayBodySlot> slots = {};
 }
 
 class RenderDisplayGrid extends RenderBox
@@ -121,9 +131,31 @@ class RenderDisplayGrid extends RenderBox
       s = math.min(s, _fitScale(c, (c.parentData! as DisplayGridParentData).cell));
     }
     _scale = s;
-    for (final c in children) {
-      final cell = (c.parentData! as DisplayGridParentData).cell;
-      c.layout(BoxConstraints.tight(cell / s), parentUsesSize: true);
+
+    // Natural heights at the final width, to centre each row's contents together.
+    final natural = <double>[
+      for (final c in children)
+        () {
+          c.layout(
+            BoxConstraints.tightFor(width: (c.parentData! as DisplayGridParentData).cell.width / s),
+            parentUsesSize: true,
+          );
+          return c.size.height;
+        }(),
+    ];
+    for (var i = 0; i < n; i++) {
+      final row = i ~/ columns;
+      final rowMax = natural.sublist(row * columns, math.min(n, (row + 1) * columns)).reduce(math.max);
+      final c = children[i];
+      final pd = c.parentData! as DisplayGridParentData;
+      final shift = math.max(0.0, (pd.cell.height / s - rowMax) / 2);
+      if ((shift - pd.contentShift).abs() > 0.1) {
+        pd.contentShift = shift;
+        for (final slot in pd.slots) {
+          if (slot.attached) slot.markNeedsPaint();
+        }
+      }
+      c.layout(BoxConstraints.tight(pd.cell / s), parentUsesSize: true);
     }
   }
 
@@ -183,4 +215,78 @@ class RenderDisplayGrid extends RenderBox
 
   @override
   double computeMaxIntrinsicHeight(double width) => 0;
+}
+
+/// Holds a display-mode card's contents. Takes all the space it is given, lays its child out
+/// at natural height and places it at the offset its [DisplayGrid] chose for the row (centred
+/// if it is not in one).
+class DisplayBodySlot extends SingleChildRenderObjectWidget {
+  const DisplayBodySlot({super.key, super.child});
+
+  @override
+  RenderDisplayBodySlot createRenderObject(BuildContext context) => RenderDisplayBodySlot();
+}
+
+class RenderDisplayBodySlot extends RenderProxyBox {
+  DisplayGridParentData? _cardData;
+
+  @override
+  void detach() {
+    _cardData?.slots.remove(this);
+    _cardData = null;
+    super.detach();
+  }
+
+  /// The grid data of the card this slot is in (found once, by walking up to the grid).
+  DisplayGridParentData? _findCardData() {
+    RenderObject node = this;
+    while (node.parent != null) {
+      final parent = node.parent!;
+      if (parent is RenderDisplayGrid) {
+        final pd = node.parentData;
+        return pd is DisplayGridParentData ? pd : null;
+      }
+      node = parent;
+    }
+    return null;
+  }
+
+  double get _dy {
+    final c = child;
+    if (c == null) return 0;
+    final room = math.max(0.0, size.height - c.size.height);
+    final data = _cardData ??= (_findCardData()?..slots.add(this));
+    return data == null ? room / 2 : math.min(data.contentShift, room);
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    child?.layout(BoxConstraints.tightFor(width: size.width), parentUsesSize: true);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final c = child;
+    if (c != null) context.paintChild(c, offset + Offset(0, _dy));
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.translateByDouble(0, _dy, 0, 1);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final c = child;
+    if (c == null) return false;
+    return result.addWithPaintOffset(
+      offset: Offset(0, _dy),
+      position: position,
+      hitTest: (result, p) => c.hitTest(result, position: p),
+    );
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
 }

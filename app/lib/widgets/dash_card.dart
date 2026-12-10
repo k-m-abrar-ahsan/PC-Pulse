@@ -5,6 +5,7 @@ import '../state/app_settings.dart';
 import '../state/history.dart';
 import '../state/thresholds.dart';
 import '../theme/pulse_theme.dart';
+import 'display_grid.dart';
 import 'gauges.dart';
 
 /// Everything a dashboard card needs. Built once per frame by the dashboard, and by
@@ -109,16 +110,9 @@ class DashCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (fill)
-            // The body takes its natural height (bodies are Columns that would stretch) and
-            // sits right under the title, so gauges in a row of cards line up.
-            Expanded(
-              child: OverflowBox(
-                minHeight: 0,
-                maxHeight: double.infinity,
-                alignment: Alignment.topCenter,
-                child: child,
-              ),
-            )
+            // The body takes its natural height, centred together with the other cards in
+            // its row (see DisplayGrid), so gauges in a row line up.
+            Expanded(child: DisplayBodySlot(child: child))
           else
             child,
         ],
