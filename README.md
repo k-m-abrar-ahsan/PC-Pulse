@@ -232,7 +232,8 @@ PCPULSE_SCREENSHOTS=../docs/screenshots flutter test test/screenshot_test.dart
 ### Build
 
 ```bash
-flutter build apk --release --split-per-abi   # build/app/outputs/flutter-apk/app-<abi>-release.apk
+flutter build apk --release                   # one APK for every phone: build/app/outputs/flutter-apk/app-release.apk
+flutter build apk --release --split-per-abi   # or smaller per-CPU APKs: app-<abi>-release.apk
 flutter build windows --release               # build/windows/x64/runner/Release/ (needs Visual Studio 2022 with "Desktop development with C++")
 ```
 
@@ -416,12 +417,12 @@ and build:
 
 ```bash
 cd app
-flutter build apk --release --split-per-abi     # most phones: app-arm64-v8a-release.apk
+flutter build apk --release                     # one APK for every phone (what the GitHub release ships)
 flutter build appbundle --release               # for Play
 ```
 
 Without `key.properties` release builds fall back to the debug key, which is fine for
-side-loading onto your own phone. Install with `adb install build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`
+side-loading onto your own phone. Install with `adb install build/app/outputs/flutter-apk/app-release.apk`
 or by copying the APK to the phone.
 
 ## Notes and choices
