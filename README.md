@@ -45,14 +45,24 @@ python -m pcpulse_agent --no-tray   # run from an *administrator* terminal for a
 Sensor sources, merged in this priority: **LibreHardwareMonitor** (CPU temperature, clock
 and power; every GPU; SSD temperature, life and data written; motherboard and cooler
 fans), then **NVML** (NVIDIA GPUs, no admin needed), then **psutil** (CPU load, memory,
-drives, disk and network rates, uptime, battery). A source that fails to load is logged
-and skipped.
+drives, disk and network rates, uptime, battery), then the **ACPI thermal zones** (an
+approximate CPU temperature, used only when nothing above has one). A source that fails
+to load is logged and skipped.
 
 - **Without admin rights** the agent still runs: GPU load and memory, drives and rates
   work, but CPU temperature/clock/power, motherboard fans and SSD health are `null` and
   the snapshot carries a "Not running as administrator" warning.
-- **With admin rights but no CPU temperature**, the warning asks you to install the
-  [PawnIO](https://pawnio.eu) driver (or run the LibreHardwareMonitor app once).
+- **With admin rights but no CPU temperature**, the PawnIO driver is missing:
+  LibreHardwareMonitor needs it to read the CPU's own sensor (WinRing0, the driver it
+  used before, is blocked by Defender as vulnerable). The warning asks you to install
+  [PawnIO](https://pawnio.eu); the agent installer offers to do it.
+- **Approximate CPU temperature:** without PawnIO (or without admin rights), the agent
+  reports the firmware's ACPI thermal zone instead: the "Thermal Zone Information"
+  performance counters (no admin needed), else WMI `MSAcpi_ThermalZoneTemperature`. It's a
+  motherboard reading, a few degrees off and slow to update, and many desktops don't have
+  one. Zones stuck on a firmware default (26.9 or 27.9 °C) are ignored until they change.
+  The snapshot then lists `cpu_temp_approx` next to `cpu_temp`, and the app's CPU card
+  says "Approximate temperature".
 - `fetch_lhm.py` takes the latest stable package, or `--version 0.9.6`. It reads every
   `.nuspec` for dependencies and copies the net472 build of each (else the nearest older
   net4x, else netstandard2.0). `agent/lib/` is git-ignored. Set `PCPULSE_LIB_DIR` to load
@@ -147,7 +157,8 @@ else is ignored.
 The snapshot schema is in [docs/PRD.md](docs/PRD.md#snapshot-schema). Every key is
 always present; unknown sensor values are `null`, and lists are empty when nothing was
 found. `capabilities` is derived from the data actually read: `cpu_temp`, `cpu_power`,
-`gpu`, `gpu_temp`, `disk_health`, `disk_temp`, `fans`, `battery`.
+`gpu`, `gpu_temp`, `disk_health`, `disk_temp`, `fans`, `battery`, plus `cpu_temp_approx`
+when the CPU temperature comes from the ACPI thermal-zone fallback.
 
 The PRD doesn't spell out the `info` message; the agent sends:
 
@@ -370,10 +381,17 @@ The installer:
   the agent through it, elevated without a UAC prompt. Starting the agent by hand (Start
   menu) also goes through the task, so it always runs with admin rights; if it is already
   running, a second start just says so;
+- when PawnIO isn't installed yet (Windows 10 1809 or later), offers to install it:
+  downloads the pinned PawnIO release (`PawnIO_setup.exe`, 3.3 MB) from
+  [GitHub](https://github.com/namazso/PawnIO.Setup/releases), checks its SHA-256 and runs
+  `PawnIO_setup.exe -install -silent` before the agent starts. It's downloaded, not
+  bundled, because PawnIO's setup comes without a redistribution licence. If the download
+  fails, setup carries on without it;
 - on uninstall, stops the agent and removes the task and the firewall rules, then asks
-  whether to delete `%APPDATA%\PCPulse` (settings, PIN, logs).
+  whether to delete `%APPDATA%\PCPulse` (settings, PIN, logs). PawnIO stays installed,
+  since other monitoring tools share it; remove it from Installed apps if you want.
 
-Both choices (autostart, firewall) are checkboxes in the installer. Without autostart the
+All three choices (autostart, firewall, PawnIO) are checkboxes in the installer. Without autostart the
 agent runs unelevated, so CPU temperatures, motherboard fans and SSD health are missing
 until you run it as administrator.
 
@@ -384,8 +402,9 @@ until you run it as administrator.
 2. Install the app on the phone, open it, pick the PC from the list (or **Add manually**
    with the address from the tray menu) and enter the PIN.
 3. If the tray menu shows a warning: "Not running as administrator" means the agent was
-   started without the logon task; "PawnIO" means installing the
-   [PawnIO](https://pawnio.eu) driver brings back the CPU temperature.
+   started without the logon task; "PawnIO" means the driver is missing (run the agent
+   installer again with "Install the PawnIO driver" ticked, or get it from
+   [pawnio.eu](https://pawnio.eu)) and any CPU temperature shown is approximate.
 
 ### Windows app installer
 
