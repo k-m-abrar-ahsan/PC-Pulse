@@ -15,6 +15,7 @@ import 'package:pcpulse/widgets/cards.dart';
 import 'package:pcpulse/widgets/dash_card.dart';
 import 'package:pcpulse/widgets/display_view.dart';
 import 'package:pcpulse/widgets/gauges.dart';
+import 'package:pcpulse/widgets/glance_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures.dart';
@@ -317,6 +318,55 @@ void main() {
         }
       }
       addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Glance layout: rings, temperatures, chart, clock; landscape and portrait', (tester) async {
+      for (final size in [const Size(915, 412), const Size(412, 915), const Size(1280, 800)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(MaterialApp(
+          theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+          home: Scaffold(body: GlanceView(data: demoData(), now: DateTime(2026, 12, 10, 14, 32))),
+        ));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.takeException(), isNull, reason: '$size');
+        expect(find.text('CPU'), findsOneWidget);
+        expect(find.text('GPU'), findsOneWidget);
+        expect(find.text('14:32'), findsOneWidget);
+        expect(find.text('Thu 10 Dec'), findsOneWidget);
+        expect(find.text('61'), findsOneWidget); // CPU 61.2 °C
+        expect(find.text('67'), findsOneWidget); // GPU 67 °C
+        expect(find.textContaining('dashed 75°C'), findsOneWidget);
+        expect(find.text('Add a GIF in Media'), findsOneWidget);
+        expect(find.byType(GlowRingPainter), findsNothing); // (a painter, not a widget)
+        expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GlowRingPainter), findsNWidgets(2));
+      }
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Glance without a GPU shows memory in the second ring', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.retro).toThemeData(),
+        home: Scaffold(body: GlanceView(data: demoData(snapshot: sparseSnapshot()), now: DateTime(2026, 1, 5, 9, 5))),
+      ));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      expect(find.text('RAM'), findsOneWidget);
+      expect(find.text('GPU'), findsNothing);
+      expect(find.text(kDash), findsOneWidget); // CPU temperature unavailable
+      expect(find.text('Mon 5 Jan'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Glance shows a hot CPU with icon and colour', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+        home: Scaffold(body: GlanceView(data: demoData(snapshot: fullSnapshot(cpuTemp: 93)), now: DateTime(2026))),
+      ));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 

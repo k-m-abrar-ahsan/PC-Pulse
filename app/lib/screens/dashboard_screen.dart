@@ -18,6 +18,7 @@ import '../widgets/cards.dart';
 import '../widgets/dash_card.dart';
 import '../widgets/dashboard_grid.dart';
 import '../widgets/display_view.dart';
+import '../widgets/glance_view.dart';
 import '../widgets/gauges.dart';
 import '../widgets/media_view.dart';
 import 'connect_screen.dart';
@@ -240,7 +241,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
     if (display) {
       final connected = link.status == LinkStatus.connected;
       return DisplayView(
-        entries: buildDashboardEntries(data, ids: settings.display.cards),
+        entries: settings.display.layout == DisplayLayout.cards
+            ? buildDashboardEntries(data, ids: settings.display.cards)
+            : const [],
+        content: settings.display.layout == DisplayLayout.glance ? GlanceView(data: data) : null,
         settings: settings.display,
         title: link.info?.name ?? widget.pc.name,
         status: !connected ? 'Reconnecting…' : (stale ? 'Stale data' : 'Live'),

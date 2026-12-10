@@ -174,6 +174,10 @@ void main() {
       ]), theme: ThemeId.minimal),
       const Size(412, 915),
     );
+    const glance = DisplaySettings(layout: DisplayLayout.glance, pixelShift: false);
+    await shoot(tester, 'glance-landscape', display(glance), const Size(844, 395));
+    await shoot(tester, 'glance-portrait', display(glance), const Size(412, 915));
+    await shoot(tester, 'glance-tablet', display(glance, theme: ThemeId.minimal), const Size(1280, 800), dpr: 1.5);
     await shoot(
       tester,
       'ambient',

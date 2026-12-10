@@ -271,7 +271,17 @@ header (or Settings → Display mode → **Start display mode**):
 - when the link drops, a small "Reconnecting…" pill appears in a corner (and cards show
   STALE).
 
-Settings → Display mode: the cards (tick and drag to reorder), columns (Auto picks the
+Two designs, chosen in Settings → Display mode:
+
+- **Cards**: the cards you pick, in a grid.
+- **Glance**: on true black, CPU and GPU load rings (memory instead when the PC has no
+  GPU), their temperatures coloured by level, a 60 s temperature chart with the warning
+  threshold dashed, a large clock and date, and your GIF (added in Media). Made for a
+  phone on its side; portrait stacks the same pieces.
+
+![Glance display mode](docs/screenshots/glance-landscape.png)
+
+Also in Settings → Display mode: the cards (tick and drag to reorder), columns (Auto picks the
 count that makes the cards largest for the screen's shape), orientation, start in display
 mode when the app opens, burn-in protection (shifts everything up to 3 px every 2 minutes),
 and dimming.

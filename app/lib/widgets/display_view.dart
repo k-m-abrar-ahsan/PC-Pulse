@@ -33,6 +33,7 @@ class DisplayView extends StatefulWidget {
   const DisplayView({
     super.key,
     required this.entries,
+    this.content,
     required this.settings,
     required this.title,
     required this.status,
@@ -43,6 +44,9 @@ class DisplayView extends StatefulWidget {
   });
 
   final List<GridEntry> entries;
+
+  /// A whole-screen layout to show instead of the card grid (the Glance layout).
+  final Widget? content;
   final DisplaySettings settings;
   final String title;
 
@@ -100,60 +104,76 @@ class _DisplayViewState extends State<DisplayView> {
         if (!didPop) widget.onExit();
       },
       child: Scaffold(
-        backgroundColor: t.background,
+        // Glance is designed on true black (OLED pixels off).
+        backgroundColor: widget.content != null ? Colors.black : t.background,
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _toggleControls,
-          child: Stack(fit: StackFit.expand, children: [
-            Transform.translate(
-              offset: shift,
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: widget.entries.isEmpty
-                    ? Center(
-                        child: Text('No cards chosen for display mode.\nTap, then Edit.',
-                            textAlign: TextAlign.center, style: smallStyle(context, size: 16)),
-                      )
-                    : LayoutBuilder(builder: (context, c) {
-                        final columns = d.columns > 0
-                            ? math.min(d.columns, widget.entries.length)
-                            : displayColumns(widget.entries.length, c.biggest);
-                        // Cards are dead to touch here: a tap anywhere means "show the controls".
-                        return IgnorePointer(
-                          child: CardFill(
-                            child: DisplayGrid(
-                              columns: columns,
-                              baseWidth: kDisplayCellWidth,
-                              children: [for (final e in widget.entries) KeyedSubtree(key: e.key, child: e.child)],
-                            ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Transform.translate(
+                offset: shift,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: widget.content != null
+                      ? IgnorePointer(child: widget.content)
+                      : widget.entries.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No cards chosen for display mode.\nTap, then Edit.',
+                            textAlign: TextAlign.center,
+                            style: smallStyle(context, size: 16),
                           ),
-                        );
-                      }),
+                        )
+                      : LayoutBuilder(
+                          builder: (context, c) {
+                            final columns = d.columns > 0
+                                ? math.min(d.columns, widget.entries.length)
+                                : displayColumns(widget.entries.length, c.biggest);
+                            // Cards are dead to touch here: a tap anywhere means "show the controls".
+                            return IgnorePointer(
+                              child: CardFill(
+                                child: DisplayGrid(
+                                  columns: columns,
+                                  baseWidth: kDisplayCellWidth,
+                                  children: [for (final e in widget.entries) KeyedSubtree(key: e.key, child: e.child)],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
               ),
-            ),
-            if (t.scanlines) const IgnorePointer(child: Scanlines()),
-            if (d.dim > 0) IgnorePointer(child: ColoredBox(color: Colors.black.withValues(alpha: d.dim))),
-            if (!widget.live && !_controls)
-              Positioned(
-                right: 12,
-                bottom: 12,
-                child: IgnorePointer(child: _StatusPill(text: widget.status, color: t.levels.crit)),
+              if (t.scanlines) const IgnorePointer(child: Scanlines()),
+              if (d.dim > 0)
+                IgnorePointer(
+                  child: ColoredBox(color: Colors.black.withValues(alpha: d.dim)),
+                ),
+              if (!widget.live && !_controls)
+                Positioned(
+                  right: 12,
+                  bottom: 12,
+                  child: IgnorePointer(
+                    child: _StatusPill(text: widget.status, color: t.levels.crit),
+                  ),
+                ),
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                left: 0,
+                right: 0,
+                top: _controls ? 0 : -120,
+                child: _Controls(
+                  title: widget.title,
+                  status: widget.status,
+                  live: widget.live,
+                  onExit: widget.onExit,
+                  onEdit: widget.onEdit,
+                ),
               ),
-            AnimatedPositioned(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              left: 0,
-              right: 0,
-              top: _controls ? 0 : -120,
-              child: _Controls(
-                title: widget.title,
-                status: widget.status,
-                live: widget.live,
-                onExit: widget.onExit,
-                onEdit: widget.onEdit,
-              ),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );
@@ -168,18 +188,25 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: 0.6)),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.6),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: color.withValues(alpha: 0.6)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 6),
-          Text(text, style: smallStyle(context, size: 12, color: Colors.white)),
-        ]),
-      );
+        const SizedBox(width: 6),
+        Text(text, style: smallStyle(context, size: 12, color: Colors.white)),
+      ],
+    ),
+  );
 }
 
 class _Controls extends StatelessWidget {
@@ -209,27 +236,31 @@ class _Controls extends StatelessWidget {
           colors: [Colors.black.withValues(alpha: 0.85), Colors.black.withValues(alpha: 0.0)],
         ),
       ),
-      child: Row(children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: live ? t.levels.ok : t.levels.crit, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text('$title  ·  $status',
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: live ? t.levels.ok : t.levels.crit, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$title  ·  $status',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: smallStyle(context, size: 14, color: Colors.white)),
-        ),
-        TextButton.icon(onPressed: onEdit, icon: const Icon(Icons.tune_rounded), label: const Text('Edit')),
-        const SizedBox(width: 4),
-        FilledButton.icon(
-          onPressed: onExit,
-          icon: const Icon(Icons.fullscreen_exit_rounded),
-          label: const Text('Exit'),
-        ),
-      ]),
+              style: smallStyle(context, size: 14, color: Colors.white),
+            ),
+          ),
+          TextButton.icon(onPressed: onEdit, icon: const Icon(Icons.tune_rounded), label: const Text('Edit')),
+          const SizedBox(width: 4),
+          FilledButton.icon(
+            onPressed: onExit,
+            icon: const Icon(Icons.fullscreen_exit_rounded),
+            label: const Text('Exit'),
+          ),
+        ],
+      ),
     );
   }
 }

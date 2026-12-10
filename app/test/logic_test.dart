@@ -13,6 +13,7 @@ import 'package:pcpulse/state/history.dart';
 import 'package:pcpulse/state/thresholds.dart';
 import 'package:pcpulse/util/format.dart';
 import 'package:pcpulse/widgets/dashboard_grid.dart';
+import 'package:pcpulse/widgets/glance_view.dart';
 import 'package:pcpulse/widgets/media_view.dart';
 
 import 'fixtures.dart';
@@ -338,6 +339,7 @@ void main() {
     test('display settings round trip and defaults', () {
       final s = const AppSettings().copyWith(
         display: const DisplaySettings(
+          layout: DisplayLayout.glance,
           cards: [CardId.network, CardId.cpu],
           columns: 2,
           orientation: OrientationLock.landscape,
@@ -347,6 +349,7 @@ void main() {
         ),
       );
       final back = AppSettings.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>).display;
+      expect(back.layout, DisplayLayout.glance);
       expect(back.cards, [CardId.network, CardId.cpu]);
       expect((back.columns, back.orientation, back.pixelShift, back.dim, back.startOnLaunch),
           (2, OrientationLock.landscape, false, 0.3, true));
@@ -398,6 +401,14 @@ void main() {
       expect(displayColumns(3, const Size(900, 400)), 3);
       expect(displayColumns(6, const Size(1280, 800)), 3); // tablet: 3 x 2
       expect(displayColumns(9, const Size(400, 850)), 3); // 3 x 3
+    });
+
+    test('Glance clock and date', () {
+      expect(formatClock(DateTime(2026, 12, 10, 14, 32), use24h: true), '14:32');
+      expect(formatClock(DateTime(2026, 12, 10, 14, 32), use24h: false), '2:32');
+      expect(formatClock(DateTime(2026, 12, 10, 0, 5), use24h: false), '12:05');
+      expect(formatClock(DateTime(2026, 12, 10, 7, 5), use24h: true), '07:05');
+      expect(formatDate(DateTime(2026, 12, 10)), 'Thu 10 Dec');
     });
 
     test('playlist order and shuffle', () {

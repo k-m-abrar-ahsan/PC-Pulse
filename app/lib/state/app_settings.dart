@@ -12,6 +12,10 @@ enum MediaMode { off, card, background, ambient }
 
 enum MediaFit { fit, fill, stretch }
 
+/// Display mode layouts: the chosen cards in a grid, or the fixed "Glance" design (load
+/// rings, temperatures, chart, clock, GIF).
+enum DisplayLayout { cards, glance }
+
 T _enum<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final v in values) {
     if (v.name == name) return v;
@@ -124,6 +128,7 @@ class MediaSettings {
 /// Display mode: the phone as a dedicated, full-screen dashboard.
 class DisplaySettings {
   const DisplaySettings({
+    this.layout = DisplayLayout.cards,
     this.cards = const [CardId.cpu, CardId.gpu, CardId.memory, CardId.network],
     this.columns = 0,
     this.orientation = OrientationLock.auto,
@@ -132,7 +137,9 @@ class DisplaySettings {
     this.startOnLaunch = false,
   });
 
-  /// The cards to show, in order. `gpu` expands to one card per GPU.
+  final DisplayLayout layout;
+
+  /// The cards to show, in order (Cards layout). `gpu` expands to one card per GPU.
   final List<CardId> cards;
 
   /// 0 = pick the column count that makes the cards largest.
@@ -149,6 +156,7 @@ class DisplaySettings {
   final bool startOnLaunch;
 
   DisplaySettings copyWith({
+    DisplayLayout? layout,
     List<CardId>? cards,
     int? columns,
     OrientationLock? orientation,
@@ -157,6 +165,7 @@ class DisplaySettings {
     bool? startOnLaunch,
   }) =>
       DisplaySettings(
+        layout: layout ?? this.layout,
         cards: cards ?? this.cards,
         columns: columns ?? this.columns,
         orientation: orientation ?? this.orientation,
@@ -166,6 +175,7 @@ class DisplaySettings {
       );
 
   Map<String, dynamic> toJson() => {
+        'layout': layout.name,
         'cards': cards.map((c) => c.name).toList(),
         'columns': columns,
         'orientation': orientation.name,
@@ -177,6 +187,7 @@ class DisplaySettings {
   factory DisplaySettings.fromJson(Map<String, dynamic> j) {
     const d = DisplaySettings();
     return DisplaySettings(
+      layout: _enum(DisplayLayout.values, j['layout'], d.layout),
       cards: j['cards'] is List
           ? <CardId>{
               for (final n in j['cards'] as List)
