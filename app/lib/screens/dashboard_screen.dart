@@ -43,22 +43,27 @@ void showWarningsDialog(BuildContext context, List<String> warnings) {
 }
 
 /// Builds the cards [ids] (default: the dashboard's visible cards), in that order. The GPU
-/// card expands to one card per GPU not in [hiddenGpus] (default: the dashboard's).
+/// card expands to one card per GPU not in [hiddenGpus]; [focus] picks the CPU and GPU
+/// cards' main number. Both default to the dashboard's settings.
 List<GridEntry> buildDashboardEntries(
   DashData data, {
   List<CardId>? ids,
   Set<String>? hiddenGpus,
+  Map<CardId, CardFocus>? focus,
   VoidCallback? onToggleRange,
 }) {
   final s = data.snapshot;
   final entries = <GridEntry>[];
+  // With an explicit map, a card it doesn't mention shows temperature (null: the card
+  // falls back to the dashboard's setting).
+  CardFocus? focusOf(CardId c) => focus == null ? null : (focus[c] ?? CardFocus.temp);
   for (final id in ids ?? data.settings.visibleCards) {
     switch (id) {
       case CardId.cpu:
-        entries.add(GridEntry(key: const ValueKey('cpu'), weight: 5, child: CpuCard(data: data)));
+        entries.add(GridEntry(key: const ValueKey('cpu'), weight: 5, child: CpuCard(data: data, focus: focusOf(CardId.cpu))));
       case CardId.gpu:
         for (final i in shownGpuIndices(s.gpus.map((g) => g.name), hiddenGpus ?? data.settings.hiddenGpus)) {
-          entries.add(GridEntry(key: ValueKey('gpu$i'), weight: 5.5, child: GpuCard(data: data, index: i)));
+          entries.add(GridEntry(key: ValueKey('gpu$i'), weight: 5.5, child: GpuCard(data: data, index: i, focus: focusOf(CardId.gpu))));
         }
       case CardId.tempHistory:
         entries.add(GridEntry(
@@ -248,7 +253,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
       final connected = link.status == LinkStatus.connected;
       return DisplayView(
         entries: settings.display.layout == DisplayLayout.cards
-            ? buildDashboardEntries(data, ids: settings.display.cards, hiddenGpus: settings.display.hiddenGpus)
+            ? buildDashboardEntries(
+                data,
+                ids: settings.display.cards,
+                hiddenGpus: settings.display.hiddenGpus,
+                focus: settings.display.focus,
+              )
             : const [],
         content: settings.display.layout == DisplayLayout.glance
             ? GlanceView(data: data, hiddenGpus: settings.display.hiddenGpus)

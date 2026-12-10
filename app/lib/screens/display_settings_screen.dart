@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/app_settings.dart';
 import '../state/providers.dart';
 import '../theme/pulse_theme.dart';
-import '../widgets/gpu_picker.dart';
+import '../widgets/card_options.dart';
 import 'media_screen.dart';
 import 'settings_screen.dart';
 
@@ -204,9 +204,14 @@ class DisplaySettingsScreen extends ConsumerWidget {
                 key: ValueKey(c),
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(displayCardName(c)),
-                subtitle: c == CardId.gpu && gpus.length > 1
-                    ? GpuChoiceLink(choices: gpus, hidden: d.hiddenGpus, onChanged: setHiddenGpus)
-                    : null,
+                subtitle: cardOptions(
+                  c,
+                  focus: d.focus,
+                  onFocus: (f) => n.updateDisplay((d) => d.copyWith(focus: f)),
+                  gpus: gpus,
+                  hiddenGpus: d.hiddenGpus,
+                  onHiddenGpus: setHiddenGpus,
+                ),
                 secondary: const Icon(Icons.drag_handle),
                 value: d.cards.contains(c),
                 onChanged: (v) => setCards(order, v == true ? {...d.cards, c} : ({...d.cards}..remove(c))),

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/snapshot.dart';
+import '../state/app_settings.dart';
 import '../state/history.dart';
 import '../state/thresholds.dart';
 import '../theme/pulse_theme.dart';
@@ -17,25 +18,30 @@ Level maxLevel(Iterable<Level> levels) =>
 /// Gauge diameter that fits the card width.
 double _gaugeSize(BoxConstraints c, {double max = 170}) => math.min(max, c.maxWidth);
 
-/// Load gauge with temperature in the centre, shared by the CPU and GPU cards.
+/// Load gauge shared by the CPU and GPU cards. [focus] picks the big number in the centre
+/// (temperature or load); the other one is shown small below it. Without a temperature,
+/// load is the big number either way.
 class _LoadTempGauge extends StatelessWidget {
   const _LoadTempGauge({
     required this.load,
     required this.tempC,
     required this.tempThreshold,
     required this.data,
+    required this.focus,
   });
 
   final double? load;
   final double? tempC;
   final Limits tempThreshold;
   final DashData data;
+  final CardFocus focus;
 
   @override
   Widget build(BuildContext context) {
     final t = PulseTheme.of(context);
     final unit = data.settings.tempUnit;
     final tempLevel = tempThreshold.levelOf(tempC);
+    final loadLevel = data.thresholds.load.levelOf(load);
     return LayoutBuilder(builder: (context, c) {
       final size = _gaugeSize(c);
       return Center(
@@ -45,7 +51,7 @@ class _LoadTempGauge extends StatelessWidget {
           size: size,
           stroke: size / 13,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (tempC != null) ...[
+            if (tempC != null && focus == CardFocus.temp) ...[
               AnimatedValue(
                 value: convertTemp(tempC!, unit),
                 builder: (context, v) => FittedBox(
@@ -60,7 +66,7 @@ class _LoadTempGauge extends StatelessWidget {
                 builder: (context, v) => Text(v == null ? '$kDash load' : '${v.round()}% load',
                     style: smallStyle(context, size: 13)),
               ),
-            ] else
+            ] else ...[
               AnimatedValue(
                 value: load,
                 builder: (context, v) => FittedBox(
@@ -68,6 +74,16 @@ class _LoadTempGauge extends StatelessWidget {
                       style: bigNumberStyle(context, size: size / 4.6, color: t.levels.blend(load, data.thresholds.load))),
                 ),
               ),
+              if (tempC != null) ...[
+                if (loadLevel != Level.normal) LevelBadge(level: loadLevel, compact: true),
+                const SizedBox(height: 4),
+                AnimatedValue(
+                  value: convertTemp(tempC!, unit),
+                  builder: (context, v) => Text('${v!.round()}${tempSymbol(unit)}',
+                      style: smallStyle(context, size: 13, color: t.levels.blend(tempC, tempThreshold), weight: FontWeight.w600)),
+                ),
+              ],
+            ],
           ]),
         ),
       );
@@ -76,9 +92,12 @@ class _LoadTempGauge extends StatelessWidget {
 }
 
 class CpuCard extends StatelessWidget {
-  const CpuCard({super.key, required this.data});
+  const CpuCard({super.key, required this.data, this.focus});
 
   final DashData data;
+
+  /// The gauge's big number; null uses the dashboard's setting.
+  final CardFocus? focus;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +110,13 @@ class CpuCard extends StatelessWidget {
       level: level,
       stale: data.stale,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _LoadTempGauge(load: cpu.loadPct, tempC: cpu.tempC, tempThreshold: th.cpuTemp, data: data),
+        _LoadTempGauge(
+          load: cpu.loadPct,
+          tempC: cpu.tempC,
+          tempThreshold: th.cpuTemp,
+          data: data,
+          focus: focus ?? data.settings.focus[CardId.cpu] ?? CardFocus.temp,
+        ),
         if (cpu.tempC == null)
           Center(
             child: UnavailableHint(
@@ -126,10 +151,13 @@ class CpuCard extends StatelessWidget {
 }
 
 class GpuCard extends StatelessWidget {
-  const GpuCard({super.key, required this.data, required this.index});
+  const GpuCard({super.key, required this.data, required this.index, this.focus});
 
   final DashData data;
   final int index;
+
+  /// The gauge's big number; null uses the dashboard's setting.
+  final CardFocus? focus;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +177,13 @@ class GpuCard extends StatelessWidget {
       level: level,
       stale: data.stale,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _LoadTempGauge(load: g.loadPct, tempC: g.tempC, tempThreshold: th.gpuTemp, data: data),
+        _LoadTempGauge(
+          load: g.loadPct,
+          tempC: g.tempC,
+          tempThreshold: th.gpuTemp,
+          data: data,
+          focus: focus ?? data.settings.focus[CardId.gpu] ?? CardFocus.temp,
+        ),
         if (g.tempC == null)
           Center(
             child: UnavailableHint(

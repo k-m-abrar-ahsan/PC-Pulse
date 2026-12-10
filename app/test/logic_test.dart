@@ -372,6 +372,14 @@ void main() {
       final back = AppSettings.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>);
       expect(back.hiddenGpus, {'Intel UHD'});
       expect(back.display.hiddenGpus, {'RTX 3070'});
+      final f = const AppSettings(focus: {CardId.cpu: CardFocus.load})
+          .copyWith(display: const DisplaySettings(focus: {CardId.gpu: CardFocus.load}));
+      final fb = AppSettings.fromJson(jsonDecode(jsonEncode(f.toJson())) as Map<String, dynamic>);
+      expect(fb.focus, {CardId.cpu: CardFocus.load});
+      expect(fb.display.focus, {CardId.gpu: CardFocus.load});
+      // Only CPU and GPU have a main number to choose; junk is dropped.
+      expect(DisplaySettings.fromJson({'focus': {'memory': 'load', 'cpu': 'bogus', 'gpu': 'temp'}}).focus,
+          {CardId.gpu: CardFocus.temp});
       // Settings saved by 1.0.0 have no hidden GPUs.
       expect(AppSettings.fromJson({}).hiddenGpus, isEmpty);
       expect(AppSettings.fromJson({}).display.hiddenGpus, isEmpty);

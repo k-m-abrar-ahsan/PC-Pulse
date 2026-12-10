@@ -80,3 +80,57 @@ class _GpuPickerDialogState extends State<_GpuPickerDialog> {
     actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
   );
 }
+
+/// "Main number: Temperature | Load", for the cards in [kFocusCards].
+class FocusChoice extends StatelessWidget {
+  const FocusChoice({super.key, required this.value, required this.onChanged});
+
+  final CardFocus value;
+  final ValueChanged<CardFocus> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 2),
+    child: Wrap(
+      spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text('Main number'),
+        SegmentedButton<CardFocus>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          segments: const [
+            ButtonSegment(value: CardFocus.temp, label: Text('Temperature')),
+            ButtonSegment(value: CardFocus.load, label: Text('Load')),
+          ],
+          selected: {value},
+          onSelectionChanged: (v) => onChanged(v.first),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The options under a card's row in a card list: the main number (CPU, GPU) and, for the
+/// GPU card on a PC with several GPUs, which ones to show. Null when the card has none.
+Widget? cardOptions(
+  CardId card, {
+  required Map<CardId, CardFocus> focus,
+  required ValueChanged<Map<CardId, CardFocus>> onFocus,
+  required List<String> gpus,
+  required Set<String> hiddenGpus,
+  required ValueChanged<Set<String>> onHiddenGpus,
+}) {
+  final options = [
+    if (kFocusCards.contains(card))
+      FocusChoice(
+        value: focus[card] ?? CardFocus.temp,
+        onChanged: (f) => onFocus({...focus, card: f}),
+      ),
+    if (card == CardId.gpu && gpus.length > 1)
+      GpuChoiceLink(choices: gpus, hidden: hiddenGpus, onChanged: onHiddenGpus),
+  ];
+  if (options.isEmpty) return null;
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: options);
+}

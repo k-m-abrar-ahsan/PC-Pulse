@@ -8,6 +8,21 @@ enum OrientationLock { auto, portrait, landscape }
 /// Dashboard cards, in default order. `gpu` expands to one card per GPU.
 enum CardId { cpu, gpu, tempHistory, memory, storage, network, diskActivity, fans, media }
 
+/// The big number in the middle of a card's gauge: its temperature or its load.
+enum CardFocus { temp, load }
+
+/// Cards whose main number can be chosen (CPU and GPU: load gauge plus temperature).
+const Set<CardId> kFocusCards = {CardId.cpu, CardId.gpu};
+
+Map<String, String> _focusToJson(Map<CardId, CardFocus> m) => {for (final e in m.entries) e.key.name: e.value.name};
+
+Map<CardId, CardFocus> _focusFromJson(Object? v) => {
+      if (v is Map)
+        for (final e in v.entries)
+          if (kFocusCards.any((c) => c.name == e.key) && CardFocus.values.any((f) => f.name == e.value))
+            CardId.values.byName(e.key as String): CardFocus.values.byName(e.value as String),
+    };
+
 enum MediaMode { off, card, background, ambient }
 
 enum MediaFit { fit, fill, stretch }
@@ -153,6 +168,7 @@ class DisplaySettings {
     this.layout = DisplayLayout.cards,
     this.cards = const [CardId.cpu, CardId.gpu, CardId.memory, CardId.network],
     this.hiddenGpus = const {},
+    this.focus = const {},
     this.columns = 0,
     this.orientation = OrientationLock.auto,
     this.pixelShift = true,
@@ -168,6 +184,9 @@ class DisplaySettings {
   /// GPUs (keys from [gpuKeys]) left out of display mode: no card, and Glance shows the
   /// first GPU that isn't hidden.
   final Set<String> hiddenGpus;
+
+  /// Main number per card (CPU, GPU) in display mode; missing means temperature.
+  final Map<CardId, CardFocus> focus;
 
   /// 0 = pick the column count that makes the cards largest.
   final int columns;
@@ -186,6 +205,7 @@ class DisplaySettings {
     DisplayLayout? layout,
     List<CardId>? cards,
     Set<String>? hiddenGpus,
+    Map<CardId, CardFocus>? focus,
     int? columns,
     OrientationLock? orientation,
     bool? pixelShift,
@@ -196,6 +216,7 @@ class DisplaySettings {
         layout: layout ?? this.layout,
         cards: cards ?? this.cards,
         hiddenGpus: hiddenGpus ?? this.hiddenGpus,
+        focus: focus ?? this.focus,
         columns: columns ?? this.columns,
         orientation: orientation ?? this.orientation,
         pixelShift: pixelShift ?? this.pixelShift,
@@ -207,6 +228,7 @@ class DisplaySettings {
         'layout': layout.name,
         'cards': cards.map((c) => c.name).toList(),
         'hidden_gpus': hiddenGpus.toList(),
+        'focus': _focusToJson(focus),
         'columns': columns,
         'orientation': orientation.name,
         'pixel_shift': pixelShift,
@@ -225,6 +247,7 @@ class DisplaySettings {
             }.toList()
           : d.cards,
       hiddenGpus: _strings(j['hidden_gpus']),
+      focus: _focusFromJson(j['focus']),
       columns: j['columns'] is num ? (j['columns'] as num).toInt().clamp(0, 4) : d.columns,
       orientation: _enum(OrientationLock.values, j['orientation'], d.orientation),
       pixelShift: j['pixel_shift'] is bool ? j['pixel_shift'] as bool : d.pixelShift,
@@ -248,6 +271,7 @@ class AppSettings {
     this.cardOrder = CardId.values,
     this.hiddenCards = const {},
     this.hiddenGpus = const {},
+    this.focus = const {},
     this.keepScreenOn = true,
     this.immersive = false,
     this.orientation = OrientationLock.auto,
@@ -271,6 +295,9 @@ class AppSettings {
 
   /// GPUs (keys from [gpuKeys]) without a dashboard card.
   final Set<String> hiddenGpus;
+
+  /// Main number per card (CPU, GPU) on the dashboard; missing means temperature.
+  final Map<CardId, CardFocus> focus;
   final bool keepScreenOn;
   final bool immersive;
   final OrientationLock orientation;
@@ -300,6 +327,7 @@ class AppSettings {
     List<CardId>? cardOrder,
     Set<CardId>? hiddenCards,
     Set<String>? hiddenGpus,
+    Map<CardId, CardFocus>? focus,
     bool? keepScreenOn,
     bool? immersive,
     OrientationLock? orientation,
@@ -319,6 +347,7 @@ class AppSettings {
         cardOrder: cardOrder ?? this.cardOrder,
         hiddenCards: hiddenCards ?? this.hiddenCards,
         hiddenGpus: hiddenGpus ?? this.hiddenGpus,
+        focus: focus ?? this.focus,
         keepScreenOn: keepScreenOn ?? this.keepScreenOn,
         immersive: immersive ?? this.immersive,
         orientation: orientation ?? this.orientation,
@@ -339,6 +368,7 @@ class AppSettings {
         'card_order': cardOrder.map((c) => c.name).toList(),
         'hidden_cards': hiddenCards.map((c) => c.name).toList(),
         'hidden_gpus': hiddenGpus.toList(),
+        'focus': _focusToJson(focus),
         'keep_screen_on': keepScreenOn,
         'immersive': immersive,
         'orientation': orientation.name,
@@ -386,6 +416,7 @@ class AppSettings {
             if (CardId.values.any((c) => c.name == n)) CardId.values.byName(n as String),
       },
       hiddenGpus: _strings(j['hidden_gpus']),
+      focus: _focusFromJson(j['focus']),
       keepScreenOn: b('keep_screen_on', d.keepScreenOn),
       immersive: b('immersive', d.immersive),
       orientation: _enum(OrientationLock.values, j['orientation'], d.orientation),

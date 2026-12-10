@@ -4,14 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pcpulse/models/agent_endpoint.dart';
 import 'package:pcpulse/models/snapshot.dart';
 import 'package:pcpulse/screens/dashboard_screen.dart';
+import 'package:pcpulse/screens/settings_screen.dart';
 import 'package:pcpulse/services/agent_connection.dart';
 import 'package:pcpulse/state/app_settings.dart';
 import 'package:pcpulse/state/history.dart';
 import 'package:pcpulse/state/providers.dart';
 import 'package:pcpulse/theme/pulse_theme.dart';
 import 'package:pcpulse/util/format.dart';
-import 'package:pcpulse/widgets/gpu_picker.dart';
 import 'package:pcpulse/widgets/ambient_view.dart';
+import 'package:pcpulse/widgets/card_options.dart';
 import 'package:pcpulse/widgets/cards.dart';
 import 'package:pcpulse/widgets/dash_card.dart';
 import 'package:pcpulse/widgets/display_view.dart';
@@ -62,6 +63,51 @@ void main() {
       expect(find.text('CRITICAL'), findsOneWidget);
       expect(find.byIcon(Icons.warning_rounded), findsWidgets);
       expect(find.byType(Pulse), findsOneWidget);
+    });
+
+    testWidgets('CPU card with load as the main number', (tester) async {
+      await tester.pumpWidget(host(CpuCard(
+        data: demoData(settings: const AppSettings(focus: {CardId.cpu: CardFocus.load})),
+      )));
+      expect(find.text('38%'), findsOneWidget);
+      expect(find.text('61°C'), findsOneWidget);
+      expect(find.text('38% load'), findsNothing);
+      // An explicit focus (display mode's) wins over the dashboard's setting.
+      await tester.pumpWidget(host(CpuCard(
+        data: demoData(settings: const AppSettings(focus: {CardId.cpu: CardFocus.load})),
+        focus: CardFocus.temp,
+      )));
+      await tester.pump(const Duration(seconds: 2)); // let the numbers finish animating
+      expect(find.text('38% load'), findsOneWidget);
+    });
+
+    testWidgets('GPU card with load as the main number', (tester) async {
+      await tester.pumpWidget(host(GpuCard(
+        data: demoData(settings: const AppSettings(focus: {CardId.gpu: CardFocus.load})),
+        index: 0,
+      )));
+      expect(find.text('88%'), findsOneWidget);
+      expect(find.text('67°C'), findsOneWidget);
+      expect(find.text('HIGH'), findsOneWidget); // the load's level, now the main number
+    });
+
+    testWidgets('Cards settings: main number per card, without overflow on a small phone', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(overrides: [sharedPrefsProvider.overrideWithValue(prefs)]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(theme: PulseTheme.build(ThemeId.neon).toThemeData(), home: const CardsScreen()),
+      ));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Main number'), findsNWidgets(2)); // CPU and GPU only
+      await tester.tap(find.text('Load').first);
+      await tester.pump();
+      expect(container.read(settingsProvider).focus, {CardId.cpu: CardFocus.load});
     });
 
     testWidgets('CPU card in °F', (tester) async {
@@ -213,6 +259,14 @@ void main() {
             .map((e) => (e.key as ValueKey).value),
         ['gpu1'],
       );
+      // Display mode's focus map: a card it leaves out shows temperature, whatever the
+      // dashboard's setting.
+      final cpu = buildDashboardEntries(
+        demoData(settings: const AppSettings(focus: {CardId.cpu: CardFocus.load})),
+        ids: const [CardId.cpu],
+        focus: const {},
+      ).single.child as CpuCard;
+      expect(cpu.focus, CardFocus.temp);
       final sparse = buildDashboardEntries(demoData(snapshot: sparseSnapshot()));
       expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('fans')));
       expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('gpu0')));

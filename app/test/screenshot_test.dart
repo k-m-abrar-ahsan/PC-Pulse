@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pcpulse/models/agent_endpoint.dart';
 import 'package:pcpulse/models/snapshot.dart';
 import 'package:pcpulse/screens/dashboard_screen.dart';
+import 'package:pcpulse/screens/settings_screen.dart';
 import 'package:pcpulse/services/agent_connection.dart';
 import 'package:pcpulse/state/app_settings.dart';
 import 'package:pcpulse/state/providers.dart';
@@ -177,6 +178,14 @@ void main() {
       display(const DisplaySettings(cards: [CardId.cpu, CardId.gpu]), theme: ThemeId.retro),
       const Size(915, 412),
     );
+    // Main number per card: CPU temperature, GPU load.
+    await shoot(
+      tester,
+      'display-focus-load',
+      display(const DisplaySettings(cards: [CardId.cpu, CardId.gpu], focus: {CardId.gpu: CardFocus.load})),
+      const Size(915, 412),
+    );
+    await shoot(tester, 'settings-cards', app(const AppSettings(), home: const CardsScreen()), const Size(412, 915));
     await shoot(
       tester,
       'display-portrait-6',

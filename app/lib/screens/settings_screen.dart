@@ -8,7 +8,7 @@ import '../state/providers.dart';
 import '../state/thresholds.dart';
 import '../theme/pulse_theme.dart';
 import '../util/format.dart';
-import '../widgets/gpu_picker.dart';
+import '../widgets/card_options.dart';
 import 'display_settings_screen.dart';
 import 'media_screen.dart';
 import 'pin_dialog.dart';
@@ -253,7 +253,7 @@ class SettingsScreen extends ConsumerWidget {
         ListTile(
           title: const Text('PC Pulse'),
           subtitle: Text([
-            'App 1.1.0, data contract v1',
+            'App 1.1.1, data contract v1',
             if (link.info?.agentVersion != null) 'Agent ${link.info!.agentVersion} on ${link.info!.hostname ?? '?'}',
             if (link.info?.os != null) link.info!.os!,
           ].join('\n')),
@@ -419,13 +419,14 @@ class CardsScreen extends ConsumerWidget {
             SwitchListTile(
               key: ValueKey(c),
               title: Text(kCardNames[c]!),
-              subtitle: c == CardId.gpu && gpus.length > 1
-                  ? GpuChoiceLink(
-                      choices: gpus,
-                      hidden: s.hiddenGpus,
-                      onChanged: (h) => n.update((s) => s.copyWith(hiddenGpus: h)),
-                    )
-                  : null,
+              subtitle: cardOptions(
+                c,
+                focus: s.focus,
+                onFocus: (f) => n.update((s) => s.copyWith(focus: f)),
+                gpus: gpus,
+                hiddenGpus: s.hiddenGpus,
+                onHiddenGpus: (h) => n.update((s) => s.copyWith(hiddenGpus: h)),
+              ),
               secondary: const Icon(Icons.drag_handle),
               value: !s.hiddenCards.contains(c),
               onChanged: (v) => n.update((s) => s.copyWith(
