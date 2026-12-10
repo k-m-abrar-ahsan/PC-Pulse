@@ -54,6 +54,16 @@ android {
     }
 }
 
+// With minSdk 24+ AGP signs with v2 only (and ignores enableV1Signing in the DSL), but
+// some phones' installers (ColorOS's file installer, for one) reject an APK without v1
+// (JAR) signature files: "APK contains no signature files". Sign every variant with both.
+androidComponents {
+    onVariants { variant ->
+        variant.signingConfig.enableV1Signing.set(true)
+        variant.signingConfig.enableV2Signing.set(true)
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
