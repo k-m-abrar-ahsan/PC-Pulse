@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcpulse-agent"
+version = "0.1.0"
+description = "PC Pulse agent: streams Windows hardware sensors to the PC Pulse app over the LAN"
+readme = "../README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "psutil>=6.0",
+    "aiohttp>=3.10",
+]
+
+[project.optional-dependencies]
+# Hardware sensors and tray icon (Windows). Installed in M2/M3.
+windows = [
+    "pythonnet>=3.0.3; sys_platform == 'win32'",
+    "nvidia-ml-py>=12.0",
+    "pystray>=0.19",
+    "Pillow>=10.0",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-aiohttp>=1.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+pcpulse-agent = "pcpulse_agent.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["pcpulse_agent*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["lib", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
