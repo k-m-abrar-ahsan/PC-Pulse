@@ -16,6 +16,28 @@ enum MediaFit { fit, fill, stretch }
 /// rings, temperatures, chart, clock, GIF).
 enum DisplayLayout { cards, glance }
 
+/// Stable keys for a PC's GPUs, used to remember which ones to hide: the GPU's name, with
+/// " #2", " #3"... for further GPUs of the same model (in the agent's order).
+List<String> gpuKeys(Iterable<String?> names) {
+  final seen = <String, int>{};
+  return [
+    for (final name in names)
+      () {
+        final base = (name == null || name.trim().isEmpty) ? 'GPU' : name.trim();
+        final n = seen[base] = (seen[base] ?? 0) + 1;
+        return n == 1 ? base : '$base #$n';
+      }(),
+  ];
+}
+
+/// Indices of the GPUs not in [hidden], in order.
+List<int> shownGpuIndices(Iterable<String?> names, Set<String> hidden) {
+  final keys = gpuKeys(names);
+  return [for (var i = 0; i < keys.length; i++) if (!hidden.contains(keys[i])) i];
+}
+
+Set<String> _strings(Object? v) => v is List ? v.whereType<String>().toSet() : <String>{};
+
 T _enum<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final v in values) {
     if (v.name == name) return v;
@@ -130,6 +152,7 @@ class DisplaySettings {
   const DisplaySettings({
     this.layout = DisplayLayout.cards,
     this.cards = const [CardId.cpu, CardId.gpu, CardId.memory, CardId.network],
+    this.hiddenGpus = const {},
     this.columns = 0,
     this.orientation = OrientationLock.auto,
     this.pixelShift = true,
@@ -141,6 +164,10 @@ class DisplaySettings {
 
   /// The cards to show, in order (Cards layout). `gpu` expands to one card per GPU.
   final List<CardId> cards;
+
+  /// GPUs (keys from [gpuKeys]) left out of display mode: no card, and Glance shows the
+  /// first GPU that isn't hidden.
+  final Set<String> hiddenGpus;
 
   /// 0 = pick the column count that makes the cards largest.
   final int columns;
@@ -158,6 +185,7 @@ class DisplaySettings {
   DisplaySettings copyWith({
     DisplayLayout? layout,
     List<CardId>? cards,
+    Set<String>? hiddenGpus,
     int? columns,
     OrientationLock? orientation,
     bool? pixelShift,
@@ -167,6 +195,7 @@ class DisplaySettings {
       DisplaySettings(
         layout: layout ?? this.layout,
         cards: cards ?? this.cards,
+        hiddenGpus: hiddenGpus ?? this.hiddenGpus,
         columns: columns ?? this.columns,
         orientation: orientation ?? this.orientation,
         pixelShift: pixelShift ?? this.pixelShift,
@@ -177,6 +206,7 @@ class DisplaySettings {
   Map<String, dynamic> toJson() => {
         'layout': layout.name,
         'cards': cards.map((c) => c.name).toList(),
+        'hidden_gpus': hiddenGpus.toList(),
         'columns': columns,
         'orientation': orientation.name,
         'pixel_shift': pixelShift,
@@ -194,6 +224,7 @@ class DisplaySettings {
                 if (CardId.values.any((c) => c.name == n)) CardId.values.byName(n as String),
             }.toList()
           : d.cards,
+      hiddenGpus: _strings(j['hidden_gpus']),
       columns: j['columns'] is num ? (j['columns'] as num).toInt().clamp(0, 4) : d.columns,
       orientation: _enum(OrientationLock.values, j['orientation'], d.orientation),
       pixelShift: j['pixel_shift'] is bool ? j['pixel_shift'] as bool : d.pixelShift,
@@ -216,6 +247,7 @@ class AppSettings {
     this.thresholds = const Thresholds(),
     this.cardOrder = CardId.values,
     this.hiddenCards = const {},
+    this.hiddenGpus = const {},
     this.keepScreenOn = true,
     this.immersive = false,
     this.orientation = OrientationLock.auto,
@@ -236,6 +268,9 @@ class AppSettings {
   final Thresholds thresholds;
   final List<CardId> cardOrder;
   final Set<CardId> hiddenCards;
+
+  /// GPUs (keys from [gpuKeys]) without a dashboard card.
+  final Set<String> hiddenGpus;
   final bool keepScreenOn;
   final bool immersive;
   final OrientationLock orientation;
@@ -264,6 +299,7 @@ class AppSettings {
     Thresholds? thresholds,
     List<CardId>? cardOrder,
     Set<CardId>? hiddenCards,
+    Set<String>? hiddenGpus,
     bool? keepScreenOn,
     bool? immersive,
     OrientationLock? orientation,
@@ -282,6 +318,7 @@ class AppSettings {
         thresholds: thresholds ?? this.thresholds,
         cardOrder: cardOrder ?? this.cardOrder,
         hiddenCards: hiddenCards ?? this.hiddenCards,
+        hiddenGpus: hiddenGpus ?? this.hiddenGpus,
         keepScreenOn: keepScreenOn ?? this.keepScreenOn,
         immersive: immersive ?? this.immersive,
         orientation: orientation ?? this.orientation,
@@ -301,6 +338,7 @@ class AppSettings {
         'thresholds': thresholds.toJson(),
         'card_order': cardOrder.map((c) => c.name).toList(),
         'hidden_cards': hiddenCards.map((c) => c.name).toList(),
+        'hidden_gpus': hiddenGpus.toList(),
         'keep_screen_on': keepScreenOn,
         'immersive': immersive,
         'orientation': orientation.name,
@@ -347,6 +385,7 @@ class AppSettings {
           for (final n in j['hidden_cards'] as List)
             if (CardId.values.any((c) => c.name == n)) CardId.values.byName(n as String),
       },
+      hiddenGpus: _strings(j['hidden_gpus']),
       keepScreenOn: b('keep_screen_on', d.keepScreenOn),
       immersive: b('immersive', d.immersive),
       orientation: _enum(OrientationLock.values, j['orientation'], d.orientation),

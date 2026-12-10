@@ -20,9 +20,17 @@ const double kGlanceRef = 400;
 /// temperature chart, a clock and the user's GIF. Landscape puts the clock and GIF on the
 /// right; portrait stacks them.
 class GlanceView extends StatelessWidget {
-  const GlanceView({super.key, required this.data, this.now});
+  const GlanceView({super.key, required this.data, this.hiddenGpus = const {}, this.now});
 
   final DashData data;
+
+  /// GPUs (keys from [gpuKeys]) to skip: Glance shows the first GPU not in this set.
+  final Set<String> hiddenGpus;
+
+  int? get _gpu {
+    final shown = shownGpuIndices(data.snapshot.gpus.map((g) => g.name), hiddenGpus);
+    return shown.isEmpty ? null : shown.first;
+  }
 
   /// For tests and screenshots: a fixed time instead of the live clock.
   final DateTime? now;
@@ -46,10 +54,10 @@ class GlanceView extends StatelessWidget {
   }
 
   Widget _chart(BuildContext context) =>
-      _Chart(spec: GlanceChartSpec.of(data, PulseTheme.of(context)), capacity: data.samplesFor(60));
+      _Chart(spec: GlanceChartSpec.of(data, PulseTheme.of(context), gpu: _gpu), capacity: data.samplesFor(60));
 
   Widget _caption(BuildContext context) =>
-      _ChartCaption(text: GlanceChartSpec.of(data, PulseTheme.of(context)).caption);
+      _ChartCaption(text: GlanceChartSpec.of(data, PulseTheme.of(context), gpu: _gpu).caption);
 
   Widget _landscape(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
@@ -61,7 +69,7 @@ class GlanceView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _Rings(data: data)),
+              Expanded(child: _Rings(data: data, gpu: _gpu)),
               const SizedBox(height: 12),
               SizedBox(height: 72, child: _chart(context)),
               const SizedBox(height: 10),
@@ -91,7 +99,7 @@ class GlanceView extends StatelessWidget {
       children: [
         _Clock(now: now, alignment: CrossAxisAlignment.end),
         const SizedBox(height: 16),
-        SizedBox(height: 250, child: _Rings(data: data)),
+        SizedBox(height: 250, child: _Rings(data: data, gpu: _gpu)),
         const SizedBox(height: 16),
         SizedBox(height: 80, child: _chart(context)),
         const SizedBox(height: 10),
@@ -115,16 +123,19 @@ class _RingSpec {
 }
 
 class _Rings extends StatelessWidget {
-  const _Rings({required this.data});
+  const _Rings({required this.data, required this.gpu});
 
   final DashData data;
+
+  /// Index of the GPU for the second ring; null shows memory instead.
+  final int? gpu;
 
   @override
   Widget build(BuildContext context) {
     final t = PulseTheme.of(context);
     final s = data.snapshot;
     final th = data.thresholds;
-    final gpu = s.gpus.isEmpty ? null : s.gpus.first;
+    final gpu = (this.gpu != null && this.gpu! < s.gpus.length) ? s.gpus[this.gpu!] : null;
     final rings = [
       _RingSpec('CPU', s.cpu.loadPct, s.cpu.tempC, th.cpuTemp, t.accent),
       // No GPU: the second ring shows memory instead (it has no temperature).
@@ -303,13 +314,14 @@ class GlanceChartSpec {
   final double threshold;
   final String caption;
 
-  static GlanceChartSpec of(DashData data, PulseTheme t) {
+  /// [gpu]: index of the GPU to chart; null charts the CPU alone.
+  static GlanceChartSpec of(DashData data, PulseTheme t, {int? gpu = 0}) {
     final n = data.samplesFor(60);
     final h = data.history;
-    final hasGpu = data.snapshot.gpus.isNotEmpty;
+    final hasGpu = gpu != null && gpu < data.snapshot.gpus.length;
     List<double?> last(String key) => h[key].last(n);
     final cpuT = last(Series.cpuTemp);
-    final gpuT = hasGpu ? last(Series.gpuTemp(0)) : const <double?>[];
+    final gpuT = hasGpu ? last(Series.gpuTemp(gpu)) : const <double?>[];
     final anyTemp = cpuT.any((v) => v != null) || gpuT.any((v) => v != null);
     final unit = data.settings.tempUnit;
     if (anyTemp) {
@@ -324,7 +336,7 @@ class GlanceChartSpec {
     }
     return GlanceChartSpec(
       temps: false,
-      series: [(last(Series.cpuLoad), t.accent), if (hasGpu) (last(Series.gpuLoad(0)), t.accent2)],
+      series: [(last(Series.cpuLoad), t.accent), if (hasGpu) (last(Series.gpuLoad(gpu)), t.accent2)],
       lo: 0,
       hi: 100,
       threshold: data.thresholds.load.warn,

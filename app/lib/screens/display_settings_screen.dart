@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/app_settings.dart';
 import '../state/providers.dart';
 import '../theme/pulse_theme.dart';
+import '../widgets/gpu_picker.dart';
 import 'media_screen.dart';
 import 'settings_screen.dart';
 
@@ -24,6 +25,8 @@ class DisplaySettingsScreen extends ConsumerWidget {
     // Chosen cards first, in their order; the rest after them, unticked.
     final order = [...d.cards, ...CardId.values.where((c) => !d.cards.contains(c))];
     final glance = d.layout == DisplayLayout.glance;
+    final gpus = gpuChoices(ref, d.hiddenGpus);
+    void setHiddenGpus(Set<String> h) => n.updateDisplay((d) => d.copyWith(hiddenGpus: h));
 
     void setCards(List<CardId> order, Set<CardId> chosen) =>
         n.updateDisplay((d) => d.copyWith(cards: order.where(chosen.contains).toList()));
@@ -105,6 +108,18 @@ class DisplaySettingsScreen extends ConsumerWidget {
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MediaScreen())),
+              ),
+            if (glance && gpus.length > 1)
+              ListTile(
+                leading: const Icon(Icons.developer_board_rounded),
+                title: const Text('GPU'),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Glance shows the first GPU you tick.'),
+                    GpuChoiceLink(choices: gpus, hidden: d.hiddenGpus, onChanged: setHiddenGpus),
+                  ],
+                ),
               ),
             if (!glance)
               ListTile(
@@ -189,6 +204,9 @@ class DisplaySettingsScreen extends ConsumerWidget {
                 key: ValueKey(c),
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(displayCardName(c)),
+                subtitle: c == CardId.gpu && gpus.length > 1
+                    ? GpuChoiceLink(choices: gpus, hidden: d.hiddenGpus, onChanged: setHiddenGpus)
+                    : null,
                 secondary: const Icon(Icons.drag_handle),
                 value: d.cards.contains(c),
                 onChanged: (v) => setCards(order, v == true ? {...d.cards, c} : ({...d.cards}..remove(c))),

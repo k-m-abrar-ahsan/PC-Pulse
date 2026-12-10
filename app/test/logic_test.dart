@@ -361,6 +361,22 @@ void main() {
       expect(odd.dim, 0.7);
     });
 
+    test('GPU keys tell identical models apart; hidden GPUs round-trip', () {
+      expect(gpuKeys(['RTX 3070', 'Intel UHD', 'RTX 3070', null, ' ']),
+          ['RTX 3070', 'Intel UHD', 'RTX 3070 #2', 'GPU', 'GPU #2']);
+      expect(shownGpuIndices(['RTX 3070', 'Intel UHD', 'RTX 3070'], {'Intel UHD', 'RTX 3070 #2'}), [0]);
+      expect(shownGpuIndices(['A', 'B'], const {}), [0, 1]);
+
+      final s = const AppSettings(hiddenGpus: {'Intel UHD'})
+          .copyWith(display: const DisplaySettings(hiddenGpus: {'RTX 3070'}));
+      final back = AppSettings.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>);
+      expect(back.hiddenGpus, {'Intel UHD'});
+      expect(back.display.hiddenGpus, {'RTX 3070'});
+      // Settings saved by 1.0.0 have no hidden GPUs.
+      expect(AppSettings.fromJson({}).hiddenGpus, isEmpty);
+      expect(AppSettings.fromJson({}).display.hiddenGpus, isEmpty);
+    });
+
     test('media card is visible only in card mode', () {
       const s = AppSettings();
       expect(s.visibleCards, isNot(contains(CardId.media)));

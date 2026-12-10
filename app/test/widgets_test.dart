@@ -10,6 +10,7 @@ import 'package:pcpulse/state/history.dart';
 import 'package:pcpulse/state/providers.dart';
 import 'package:pcpulse/theme/pulse_theme.dart';
 import 'package:pcpulse/util/format.dart';
+import 'package:pcpulse/widgets/gpu_picker.dart';
 import 'package:pcpulse/widgets/ambient_view.dart';
 import 'package:pcpulse/widgets/cards.dart';
 import 'package:pcpulse/widgets/dash_card.dart';
@@ -204,6 +205,14 @@ void main() {
       );
       final keys = buildDashboardEntries(d).map((e) => (e.key as ValueKey).value).toList();
       expect(keys, ['cpu', 'gpu0', 'gpu1', 'temps', 'storage', 'net', 'disk', 'fans']);
+      // Hidden GPUs: the dashboard's own choice, or display mode's when passed.
+      final hideIgpu = demoData(snapshot: Snapshot.fromJson(two), settings: const AppSettings(hiddenGpus: {'iGPU'}));
+      expect(buildDashboardEntries(hideIgpu, ids: const [CardId.gpu]).map((e) => (e.key as ValueKey).value), ['gpu0']);
+      expect(
+        buildDashboardEntries(hideIgpu, ids: const [CardId.gpu], hiddenGpus: {'NVIDIA GeForce RTX 3070'})
+            .map((e) => (e.key as ValueKey).value),
+        ['gpu1'],
+      );
       final sparse = buildDashboardEntries(demoData(snapshot: sparseSnapshot()));
       expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('fans')));
       expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('gpu0')));
@@ -352,6 +361,44 @@ void main() {
         expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GlowRingPainter), findsNWidgets(2));
       }
       addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('GPU picker lists the GPUs and reports what to hide', (tester) async {
+      Set<String>? hidden;
+      await tester.pumpWidget(host(GpuChoiceLink(
+        choices: const ['RTX 3070', 'Intel UHD'],
+        hidden: const {},
+        onChanged: (h) => hidden = h,
+      )));
+      expect(find.text('Showing 2 of 2 GPUs · Choose'), findsOneWidget);
+      await tester.tap(find.byType(TextButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Intel UHD'));
+      await tester.pump();
+      expect(hidden, {'Intel UHD'});
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('GPUs to show'), findsNothing);
+    });
+
+    testWidgets('Glance shows the first GPU that is not hidden', (tester) async {
+      final two = fullSnapshotJson();
+      two['gpus'] = [...(two['gpus'] as List), {'name': 'Intel UHD', 'load_pct': 5.0, 'temp_c': 44.0}];
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+        home: Scaffold(
+          body: GlanceView(
+            data: demoData(snapshot: Snapshot.fromJson(two)),
+            hiddenGpus: const {'NVIDIA GeForce RTX 3070'},
+            now: DateTime(2026, 1, 5, 9, 5),
+          ),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      expect(find.text('44'), findsOneWidget); // Intel UHD, not the RTX's 67 °C
+      expect(find.text('67'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 

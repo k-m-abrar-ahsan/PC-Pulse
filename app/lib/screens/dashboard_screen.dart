@@ -42,8 +42,14 @@ void showWarningsDialog(BuildContext context, List<String> warnings) {
   );
 }
 
-/// Builds the cards [ids] (default: the dashboard's visible cards), in that order.
-List<GridEntry> buildDashboardEntries(DashData data, {List<CardId>? ids, VoidCallback? onToggleRange}) {
+/// Builds the cards [ids] (default: the dashboard's visible cards), in that order. The GPU
+/// card expands to one card per GPU not in [hiddenGpus] (default: the dashboard's).
+List<GridEntry> buildDashboardEntries(
+  DashData data, {
+  List<CardId>? ids,
+  Set<String>? hiddenGpus,
+  VoidCallback? onToggleRange,
+}) {
   final s = data.snapshot;
   final entries = <GridEntry>[];
   for (final id in ids ?? data.settings.visibleCards) {
@@ -51,7 +57,7 @@ List<GridEntry> buildDashboardEntries(DashData data, {List<CardId>? ids, VoidCal
       case CardId.cpu:
         entries.add(GridEntry(key: const ValueKey('cpu'), weight: 5, child: CpuCard(data: data)));
       case CardId.gpu:
-        for (var i = 0; i < s.gpus.length; i++) {
+        for (final i in shownGpuIndices(s.gpus.map((g) => g.name), hiddenGpus ?? data.settings.hiddenGpus)) {
           entries.add(GridEntry(key: ValueKey('gpu$i'), weight: 5.5, child: GpuCard(data: data, index: i)));
         }
       case CardId.tempHistory:
@@ -242,9 +248,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
       final connected = link.status == LinkStatus.connected;
       return DisplayView(
         entries: settings.display.layout == DisplayLayout.cards
-            ? buildDashboardEntries(data, ids: settings.display.cards)
+            ? buildDashboardEntries(data, ids: settings.display.cards, hiddenGpus: settings.display.hiddenGpus)
             : const [],
-        content: settings.display.layout == DisplayLayout.glance ? GlanceView(data: data) : null,
+        content: settings.display.layout == DisplayLayout.glance
+            ? GlanceView(data: data, hiddenGpus: settings.display.hiddenGpus)
+            : null,
         settings: settings.display,
         title: link.info?.name ?? widget.pc.name,
         status: !connected ? 'Reconnecting…' : (stale ? 'Stale data' : 'Live'),
