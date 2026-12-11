@@ -40,6 +40,10 @@ class DisplayView extends StatefulWidget {
     required this.live,
     required this.onExit,
     required this.onEdit,
+    this.onMove,
+    this.onResize,
+    this.onHide,
+    this.onResetLayout,
     this.shiftEvery = const Duration(minutes: 2),
   });
 
@@ -55,6 +59,12 @@ class DisplayView extends StatefulWidget {
   final bool live;
   final VoidCallback onExit;
   final VoidCallback onEdit;
+
+  /// Layout editing in place (Cards layout); without [onMove] there's no Layout button.
+  final void Function(CardId card, CardId target)? onMove;
+  final void Function(CardId card, CardSize size)? onResize;
+  final void Function(CardId card)? onHide;
+  final VoidCallback? onResetLayout;
   final Duration shiftEvery;
 
   @override
@@ -66,6 +76,19 @@ class _DisplayViewState extends State<DisplayView> {
   Timer? _hide;
   int _shiftIndex = 0;
   bool _controls = false;
+
+  /// Moving and resizing the cards on the screen itself.
+  bool _editing = false;
+
+  bool get _canEdit => widget.content == null && widget.onMove != null;
+
+  void _startEditing() {
+    _hide?.cancel();
+    setState(() {
+      _controls = false;
+      _editing = true;
+    });
+  }
 
   @override
   void initState() {
@@ -101,21 +124,29 @@ class _DisplayViewState extends State<DisplayView> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) widget.onExit();
+        if (didPop) return;
+        if (_editing) {
+          setState(() => _editing = false);
+        } else {
+          widget.onExit();
+        }
       },
       child: Scaffold(
         // Glance is designed on true black (OLED pixels off).
         backgroundColor: widget.content != null ? Colors.black : t.background,
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: _toggleControls,
+          onTap: _editing ? null : _toggleControls,
           child: Stack(
             fit: StackFit.expand,
             children: [
               Transform.translate(
                 offset: shift,
                 child: Padding(
-                  padding: const EdgeInsets.all(8),
+                  // While editing, the grid sits below the edit bar.
+                  padding: _editing
+                      ? EdgeInsets.fromLTRB(8, MediaQuery.paddingOf(context).top + _kEditBarHeight + 8, 8, 8)
+                      : const EdgeInsets.all(8),
                   child: widget.content != null
                       ? IgnorePointer(child: widget.content)
                       : widget.entries.isEmpty
@@ -128,19 +159,36 @@ class _DisplayViewState extends State<DisplayView> {
                         )
                       : LayoutBuilder(
                           builder: (context, c) {
+                            final spans = [for (final e in widget.entries) cellSpanOf(e.size)];
+                            final sized = spans.any((s) => s != kOneCell);
                             final columns = d.columns > 0
-                                ? math.min(d.columns, widget.entries.length)
-                                : displayColumns(widget.entries.length, c.biggest);
-                            // Cards are dead to touch here: a tap anywhere means "show the controls".
-                            return IgnorePointer(
-                              child: CardFill(
-                                child: DisplayGrid(
-                                  columns: columns,
-                                  baseWidth: kDisplayCellWidth,
-                                  children: [for (final e in widget.entries) KeyedSubtree(key: e.key, child: e.child)],
-                                ),
+                                ? (sized ? d.columns : math.min(d.columns, widget.entries.length))
+                                : displayColumnsFor(spans, c.biggest);
+                            final editing = GridEditing(
+                              active: true,
+                              onStart: () {},
+                              onMove: widget.onMove ?? (_, _) {},
+                              onResize: widget.onResize ?? (_, _) {},
+                              onHide: widget.onHide ?? (_) {},
+                            );
+                            final grid = CardFill(
+                              child: DisplayGrid(
+                                columns: columns,
+                                baseWidth: kDisplayCellWidth,
+                                spans: spans,
+                                children: [
+                                  for (final e in widget.entries)
+                                    KeyedSubtree(
+                                      key: e.key,
+                                      child: _editing && e.card != null
+                                          ? EditableCard(entry: e, card: e.card!, editing: editing)
+                                          : e.child,
+                                    ),
+                                ],
                               ),
                             );
+                            // Outside editing, cards are dead to touch: a tap anywhere shows the controls.
+                            return _editing ? grid : IgnorePointer(child: grid);
                           },
                         ),
                 ),
@@ -170,8 +218,20 @@ class _DisplayViewState extends State<DisplayView> {
                   live: widget.live,
                   onExit: widget.onExit,
                   onEdit: widget.onEdit,
+                  onLayout: _canEdit ? _startEditing : null,
                 ),
               ),
+              if (_editing)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  child: _EditBar(
+                    onReset: widget.onResetLayout,
+                    onCards: widget.onEdit,
+                    onDone: () => setState(() => _editing = false),
+                  ),
+                ),
             ],
           ),
         ),
@@ -216,6 +276,7 @@ class _Controls extends StatelessWidget {
     required this.live,
     required this.onExit,
     required this.onEdit,
+    this.onLayout,
   });
 
   final String title;
@@ -223,6 +284,7 @@ class _Controls extends StatelessWidget {
   final bool live;
   final VoidCallback onExit;
   final VoidCallback onEdit;
+  final VoidCallback? onLayout;
 
   @override
   Widget build(BuildContext context) {
@@ -252,12 +314,67 @@ class _Controls extends StatelessWidget {
               style: smallStyle(context, size: 14, color: Colors.white),
             ),
           ),
+          if (onLayout != null)
+            TextButton.icon(
+              onPressed: onLayout,
+              icon: const Icon(Icons.dashboard_customize_outlined),
+              label: const Text('Layout'),
+            ),
           TextButton.icon(onPressed: onEdit, icon: const Icon(Icons.tune_rounded), label: const Text('Edit')),
           const SizedBox(width: 4),
           FilledButton.icon(
             onPressed: onExit,
             icon: const Icon(Icons.fullscreen_exit_rounded),
             label: const Text('Exit'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Display mode's card size in grid cells (columns, half rows).
+CellSpan cellSpanOf(CardSize size) => switch (size) {
+  CardSize.short => (1, 1),
+  CardSize.small => kOneCell,
+  CardSize.wide => (2, 2),
+  CardSize.tall => (1, 4),
+};
+
+const double _kEditBarHeight = 56;
+
+/// Shown over the top of the screen while the layout is edited.
+class _EditBar extends StatelessWidget {
+  const _EditBar({required this.onReset, required this.onCards, required this.onDone});
+
+  final VoidCallback? onReset;
+  final VoidCallback onCards;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PulseTheme.of(context);
+    return Container(
+      height: MediaQuery.paddingOf(context).top + _kEditBarHeight,
+      padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top, 8, 0),
+      color: Colors.black.withValues(alpha: 0.85),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Hold a card, drop it on another  ·  size and hide at its top right',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: smallStyle(context, size: 13, color: Colors.white),
+            ),
+          ),
+          TextButton(onPressed: onCards, child: const Text('Cards')),
+          if (onReset != null) TextButton(onPressed: onReset, child: const Text('Reset')),
+          const SizedBox(width: 4),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: t.accent, foregroundColor: t.background),
+            onPressed: onDone,
+            child: const Text('Done'),
           ),
         ],
       ),

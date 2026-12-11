@@ -280,6 +280,53 @@ class TempHistoryCard extends StatelessWidget {
   }
 }
 
+/// CPU and GPU load over the last 60 s or 5 min, like [TempHistoryCard].
+class LoadHistoryCard extends StatelessWidget {
+  const LoadHistoryCard({super.key, required this.data, this.onToggleRange});
+
+  final DashData data;
+  final VoidCallback? onToggleRange;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PulseTheme.of(context);
+    final s = data.snapshot;
+    final long = data.settings.loadHistoryLong;
+    final n = data.samplesFor(long ? 300 : 60);
+    final series = <SparkSeries>[SparkSeries(data.history[Series.cpuLoad].last(n), t.accent)];
+    final legends = <Widget>[
+      _Legend(color: t.accent, label: 'CPU', value: formatPct(s.cpu.loadPct)),
+    ];
+    final gpuColors = [t.accent2, t.levels.warn, t.levels.ok];
+    for (var i = 0; i < s.gpus.length; i++) {
+      final c = gpuColors[i % gpuColors.length];
+      series.add(SparkSeries(data.history[Series.gpuLoad(i)].last(n), c));
+      legends.add(_Legend(color: c, label: s.gpus.length > 1 ? 'GPU ${i + 1}' : 'GPU', value: formatPct(s.gpus[i].loadPct)));
+    }
+    return DashCard(
+      title: 'Load',
+      icon: Icons.show_chart_rounded,
+      stale: data.stale,
+      trailing: _RangeToggle(long: long, onTap: onToggleRange),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Wrap(spacing: 16, runSpacing: 6, children: legends),
+        const SizedBox(height: 10),
+        Sparkline(series: series, capacity: n, height: 80, minY: 0, maxY: 100),
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(
+            child: Text(long ? '5 min ago' : '60 s ago',
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: smallStyle(context, size: 10.5)),
+          ),
+          Flexible(
+            child: Text('0 – 100%', maxLines: 1, overflow: TextOverflow.ellipsis, style: smallStyle(context, size: 10.5)),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
 class _RangeToggle extends StatelessWidget {
   const _RangeToggle({required this.long, this.onTap});
 

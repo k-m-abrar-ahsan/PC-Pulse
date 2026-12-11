@@ -257,14 +257,19 @@ Release APKs are signed with the debug key unless `app/android/key.properties` e
   round-trip latency, a warnings badge (tap for the agent's warnings), ambient mode and
   the menu (Media, Settings, switch PC).
 - **Cards:** CPU (temperature gauge, load, clock, power, per-core bars), one per GPU
-  (temperature, load, VRAM, power, hotspot, fan, clock), temperature history (60 s or
-  5 min), memory, storage (per drive usage, SSD temperature and life), network and disk
+  (temperature, load, VRAM, power, hotspot, fan, clock), temperature history and load
+  history (CPU and GPU, 60 s or 5 min), memory, storage (per drive usage, SSD temperature and life), network and disk
   activity (rates with 60 s sparklines), fans. A value the PC can't read shows `—`, with
   a hint that opens the agent's warning.
 - **Levels:** green, amber at the warning threshold, red at critical. Warning and
   critical also show an icon and the words HIGH / CRITICAL, and critical cards pulse.
-- **Grid:** 2 columns under 640 dp, 3 under 1100 dp, else 4. Works in portrait and
-  landscape; text scales with the system font size (clamped to 80–130%).
+- **Grid:** 2 columns under 640 dp, 3 under 1100 dp, else 4. Cards follow your order, left
+  to right; cards in a row share its height. Works in portrait and landscape; text scales
+  with the system font size (clamped to 80–130%).
+- **Layout:** long-press a card (or menu → **Edit layout**) to drag cards onto each other,
+  hide them, and size each one: **Short** (half height: two stack in one cell), **Small**
+  (one cell), **Wide** (two cells side by side: the full width on a phone) or **Tall** (two
+  cells stacked: the cards after it stack beside it). Settings → Cards does the same.
 - **Connection:** reconnects with backoff 1, 2, 4, 8, then every 15 s, and right away when
   the app returns to the foreground. Data older than max(3 s, 2 × interval) is marked
   **STALE** and dimmed. A wrong PIN asks for the PIN again; a different data-contract
@@ -279,7 +284,12 @@ header (or Settings → Display mode → **Start display mode**):
   in equal cells, each scaled up to fill its cell, so numbers read from across the room;
 - no header, menu, status bar or navigation bar; the screen stays on and it never turns
   into ambient mode;
-- **tap** anywhere to show Exit and Edit for 4 seconds; the back gesture also exits;
+- **tap** anywhere to show Layout, Edit and Exit for 4 seconds; the back gesture also exits;
+- **Layout** edits the cards in place: drag one onto another to move it, and use the
+  buttons at its top right to size it (Short, Small, Wide, Tall, as on the dashboard, but
+  separate from it) or remove it. A bigger card gets bigger numbers; cards of the same
+  size match. Two Short cards share a column, so in landscape both history charts fit next
+  to the CPU and GPU;
 - when the link drops, a small "Reconnecting…" pill appears in a corner (and cards show
   STALE).
 
@@ -293,12 +303,14 @@ Two designs, chosen in Settings → Display mode:
 
 ![Glance display mode](docs/screenshots/glance-landscape.png)
 
-Also in Settings → Display mode: the cards (tick and drag to reorder), columns (Auto picks the
+Also in Settings → Display mode: the cards (tick, drag to reorder, pick a size), columns (Auto picks the
 count that makes the cards largest for the screen's shape), orientation, start in display
 mode when the app opens, burn-in protection (shifts everything up to 3 px every 2 minutes),
 and dimming.
 
 ![Display mode, landscape](docs/screenshots/display-landscape-4.png)
+
+![Display mode with Short history cards](docs/screenshots/display-short-landscape.png)
 
 ### Media and ambient mode
 

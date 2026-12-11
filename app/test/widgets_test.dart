@@ -15,6 +15,7 @@ import 'package:pcpulse/widgets/ambient_view.dart';
 import 'package:pcpulse/widgets/card_options.dart';
 import 'package:pcpulse/widgets/cards.dart';
 import 'package:pcpulse/widgets/dash_card.dart';
+import 'package:pcpulse/widgets/dashboard_grid.dart';
 import 'package:pcpulse/widgets/display_view.dart';
 import 'package:pcpulse/widgets/gauges.dart';
 import 'package:pcpulse/widgets/glance_view.dart';
@@ -28,6 +29,8 @@ DashData demoData({Snapshot? snapshot, AppSettings settings = const AppSettings(
   for (var i = 0; i < 60; i++) {
     h
       ..add(Series.cpuTemp, 50.0 + i % 10)
+      ..add(Series.cpuLoad, 20.0 + i % 30)
+      ..add(Series.gpuLoad(0), 40.0 + i % 20)
       ..add(Series.gpuTemp(0), 60.0 + i % 7)
       ..add(Series.netDown, 1000.0 * i)
       ..add(Series.netUp, 100.0 * i)
@@ -158,6 +161,17 @@ void main() {
       expect(find.text('5 MIN'), findsOneWidget);
     });
 
+    testWidgets('load history', (tester) async {
+      var toggled = false;
+      await tester.pumpWidget(host(LoadHistoryCard(data: demoData(), onToggleRange: () => toggled = true)));
+      expect(find.text('LOAD'), findsOneWidget);
+      expect(find.text('0 – 100%'), findsOneWidget);
+      await tester.tap(find.text('60 S'));
+      expect(toggled, isTrue);
+      await tester.pumpWidget(host(LoadHistoryCard(data: demoData(settings: const AppSettings(loadHistoryLong: true)))));
+      expect(find.text('5 MIN'), findsOneWidget);
+    });
+
     testWidgets('memory', (tester) async {
       await tester.pumpWidget(host(MemoryCard(data: demoData())));
       expect(find.text('39%'), findsOneWidget);
@@ -218,6 +232,7 @@ void main() {
               CpuCard(data: d),
               GpuCard(data: d, index: 0),
               TempHistoryCard(data: d),
+              LoadHistoryCard(data: d),
               MemoryCard(data: d),
               StorageCard(data: d),
               NetworkCard(data: d),
@@ -250,7 +265,7 @@ void main() {
         settings: const AppSettings(hiddenCards: {CardId.memory}),
       );
       final keys = buildDashboardEntries(d).map((e) => (e.key as ValueKey).value).toList();
-      expect(keys, ['cpu', 'gpu0', 'gpu1', 'temps', 'storage', 'net', 'disk', 'fans']);
+      expect(keys, ['cpu', 'gpu0', 'gpu1', 'temps', 'loads', 'storage', 'net', 'disk', 'fans']);
       // Hidden GPUs: the dashboard's own choice, or display mode's when passed.
       final hideIgpu = demoData(snapshot: Snapshot.fromJson(two), settings: const AppSettings(hiddenGpus: {'iGPU'}));
       expect(buildDashboardEntries(hideIgpu, ids: const [CardId.gpu]).map((e) => (e.key as ValueKey).value), ['gpu0']);
@@ -270,6 +285,77 @@ void main() {
       final sparse = buildDashboardEntries(demoData(snapshot: sparseSnapshot()));
       expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('fans')));
       expect(sparse.map((e) => (e.key as ValueKey).value), isNot(contains('gpu0')));
+    });
+
+    for (final size in CardSize.values) {
+      testWidgets('every card laid out ${size.name} on a phone, stretched to its band', (tester) async {
+        final d = demoData(settings: AppSettings(cardSizes: {for (final c in CardId.values) c: size}));
+        await tester.pumpWidget(host(
+          SingleChildScrollView(child: GridBody(entries: buildDashboardEntries(d), columns: 2)),
+          width: 392,
+        ));
+        expect(tester.takeException(), isNull);
+        // Cards in a band share its height.
+        final cpu = tester.getSize(find.byType(CpuCard));
+        final gpu = tester.getSize(find.byType(GpuCard));
+        if (size == CardSize.small) expect(cpu.height, gpu.height);
+        if (size == CardSize.wide) expect(cpu.width, greaterThan(350));
+      });
+    }
+
+    testWidgets('a tall card is as tall as the two cards stacked beside it', (tester) async {
+      final d = demoData(
+        settings: const AppSettings(
+          cardOrder: [CardId.cpu, CardId.memory, CardId.fans],
+          cardSizes: {CardId.cpu: CardSize.tall},
+        ),
+      );
+      await tester.pumpWidget(host(
+        SingleChildScrollView(child: GridBody(entries: buildDashboardEntries(d, ids: d.settings.cardOrder), columns: 2)),
+        width: 392,
+      ));
+      expect(tester.takeException(), isNull);
+      final cpu = tester.getRect(find.byType(CpuCard));
+      final mem = tester.getRect(find.byType(MemoryCard));
+      final fans = tester.getRect(find.byType(FansCard));
+      expect(mem.left, greaterThan(cpu.right));
+      expect(fans.top, greaterThan(mem.bottom));
+      expect(cpu.top, mem.top);
+      expect(cpu.bottom, fans.bottom);
+    });
+
+    testWidgets('edit mode: long-press starts it; size and hide buttons report the card', (tester) async {
+      var started = false;
+      final resized = <(CardId, CardSize)>[];
+      final hidden = <CardId>[];
+      Widget grid(bool active) => host(
+            SingleChildScrollView(
+              child: GridBody(
+                entries: buildDashboardEntries(demoData(), ids: const [CardId.cpu, CardId.memory]),
+                columns: 2,
+                editing: GridEditing(
+                  active: active,
+                  onStart: () => started = true,
+                  onMove: (_, _) {},
+                  onResize: (c, z) => resized.add((c, z)),
+                  onHide: hidden.add,
+                ),
+              ),
+            ),
+            width: 392,
+          );
+      await tester.pumpWidget(grid(false));
+      await tester.longPress(find.byType(MemoryCard));
+      expect(started, isTrue);
+      await tester.pumpWidget(grid(true));
+      expect(find.byTooltip('Card size'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Card size').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tall').last);
+      await tester.pumpAndSettle();
+      expect(resized, [(CardId.cpu, CardSize.tall)]);
+      await tester.tap(find.byTooltip('Hide card').last);
+      expect(hidden, [CardId.memory]);
     });
 
     testWidgets('live dashboard from a (fake) connection', (tester) async {
@@ -389,6 +475,115 @@ void main() {
           }
         }
       }
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('display mode: a tall card fills one column, two cards stack beside it', (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+        home: DisplayView(
+          entries: buildDashboardEntries(
+            demoData(),
+            ids: const [CardId.cpu, CardId.memory, CardId.network],
+            sizes: const {CardId.cpu: CardSize.tall},
+          ),
+          settings: const DisplaySettings(pixelShift: false),
+          title: 'PC',
+          status: 'Live',
+          live: true,
+          onExit: () {},
+          onEdit: () {},
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      final cpu = tester.getRect(find.byType(CpuCard));
+      final mem = tester.getRect(find.byType(MemoryCard));
+      final net = tester.getRect(find.byType(NetworkCard));
+      expect(mem.left, greaterThan(cpu.right));
+      expect(net.top, greaterThan(mem.bottom));
+      expect(cpu.top, closeTo(mem.top, 0.5));
+      expect(cpu.bottom, closeTo(net.bottom, 0.5));
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('display mode: two short cards share a column', (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+        home: DisplayView(
+          entries: buildDashboardEntries(
+            demoData(),
+            ids: const [CardId.cpu, CardId.gpu, CardId.tempHistory, CardId.loadHistory],
+            sizes: const {CardId.tempHistory: CardSize.short, CardId.loadHistory: CardSize.short},
+          ),
+          settings: const DisplaySettings(pixelShift: false),
+          title: 'PC',
+          status: 'Live',
+          live: true,
+          onExit: () {},
+          onEdit: () {},
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      final cpu = tester.getRect(find.byType(CpuCard));
+      final temps = tester.getRect(find.byType(TempHistoryCard));
+      final loads = tester.getRect(find.byType(LoadHistoryCard));
+      expect(temps.left, closeTo(loads.left, 0.5));
+      expect(loads.top, greaterThan(temps.bottom));
+      expect(temps.top, closeTo(cpu.top, 0.5));
+      expect(loads.bottom, closeTo(cpu.bottom, 0.5));
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('display mode: Layout edits cards in place', (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1;
+      final resized = <(CardId, CardSize)>[];
+      final hidden = <CardId>[];
+      var exited = false;
+      await tester.pumpWidget(MaterialApp(
+        theme: PulseTheme.build(ThemeId.neon).toThemeData(),
+        home: DisplayView(
+          entries: buildDashboardEntries(demoData(), ids: const [CardId.cpu, CardId.memory], sizes: const {}),
+          settings: const DisplaySettings(pixelShift: false),
+          title: 'PC',
+          status: 'Live',
+          live: true,
+          onExit: () => exited = true,
+          onEdit: () {},
+          onMove: (_, _) {},
+          onResize: (c, z) => resized.add((c, z)),
+          onHide: hidden.add,
+          onResetLayout: () {},
+        ),
+      ));
+      await tester.tapAt(const Offset(450, 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Layout'));
+      await tester.pumpAndSettle();
+      expect(find.text('Done'), findsOneWidget);
+      await tester.tap(find.byTooltip('Card size').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wide').last);
+      await tester.pumpAndSettle();
+      expect(resized, [(CardId.cpu, CardSize.wide)]);
+      await tester.tap(find.byTooltip('Hide card').last);
+      expect(hidden, [CardId.memory]);
+      // Back leaves editing first, then display mode.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Done'), findsNothing);
+      expect(exited, isFalse);
+      await tester.binding.handlePopRoute();
+      expect(exited, isTrue);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(const SizedBox());
     });

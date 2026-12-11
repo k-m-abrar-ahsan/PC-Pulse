@@ -17,6 +17,7 @@ const kCardNames = {
   CardId.cpu: 'CPU',
   CardId.gpu: 'GPU (one card per GPU)',
   CardId.tempHistory: 'Temperature history',
+  CardId.loadHistory: 'Load history',
   CardId.memory: 'Memory',
   CardId.storage: 'Storage',
   CardId.network: 'Network',
@@ -174,7 +175,7 @@ class SettingsScreen extends ConsumerWidget {
         ListTile(
           leading: const Icon(Icons.dashboard_customize_outlined),
           title: const Text('Cards'),
-          subtitle: const Text('Show, hide and reorder'),
+          subtitle: const Text('Show, hide, reorder and resize'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const CardsScreen())),
         ),
@@ -402,8 +403,8 @@ class CardsScreen extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 24),
         header: const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('Drag to reorder. The header bar is always shown; the Fans card hides itself when the PC '
-              'reports no fans.'),
+          child: Text('Drag to reorder. You can also long-press a card on the dashboard to move or resize it '
+              'there. The header bar is always shown; the Fans card hides itself when the PC reports no fans.'),
         ),
         onReorderItem: (oldIndex, newIndex) {
           HapticFeedback.selectionClick();
@@ -419,14 +420,22 @@ class CardsScreen extends ConsumerWidget {
             SwitchListTile(
               key: ValueKey(c),
               title: Text(kCardNames[c]!),
-              subtitle: cardOptions(
-                c,
-                focus: s.focus,
-                onFocus: (f) => n.update((s) => s.copyWith(focus: f)),
-                gpus: gpus,
-                hiddenGpus: s.hiddenGpus,
-                onHiddenGpus: (h) => n.update((s) => s.copyWith(hiddenGpus: h)),
-              ),
+              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizeChoice(
+                  value: s.sizeOf(c),
+                  onChanged: (z) => n.update((s) => s.copyWith(
+                        cardSizes: z == defaultCardSize(c) ? ({...s.cardSizes}..remove(c)) : {...s.cardSizes, c: z},
+                      )),
+                ),
+                ?cardOptions(
+                  c,
+                  focus: s.focus,
+                  onFocus: (f) => n.update((s) => s.copyWith(focus: f)),
+                  gpus: gpus,
+                  hiddenGpus: s.hiddenGpus,
+                  onHiddenGpus: (h) => n.update((s) => s.copyWith(hiddenGpus: h)),
+                ),
+              ]),
               secondary: const Icon(Icons.drag_handle),
               value: !s.hiddenCards.contains(c),
               onChanged: (v) => n.update((s) => s.copyWith(

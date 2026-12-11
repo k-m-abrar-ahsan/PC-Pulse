@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -44,57 +45,60 @@ void showWarningsDialog(BuildContext context, List<String> warnings) {
 
 /// Builds the cards [ids] (default: the dashboard's visible cards), in that order. The GPU
 /// card expands to one card per GPU not in [hiddenGpus]; [focus] picks the CPU and GPU
-/// cards' main number. Both default to the dashboard's settings.
+/// cards' main number; [sizes] their sizes (missing: small). All default to the dashboard's
+/// settings.
 List<GridEntry> buildDashboardEntries(
   DashData data, {
   List<CardId>? ids,
   Set<String>? hiddenGpus,
   Map<CardId, CardFocus>? focus,
   VoidCallback? onToggleRange,
+  VoidCallback? onToggleLoadRange,
+  Map<CardId, CardSize>? sizes,
 }) {
   final s = data.snapshot;
   final entries = <GridEntry>[];
   // With an explicit map, a card it doesn't mention shows temperature (null: the card
   // falls back to the dashboard's setting).
   CardFocus? focusOf(CardId c) => focus == null ? null : (focus[c] ?? CardFocus.temp);
+  GridEntry entry(CardId id, String key, Widget child) =>
+      GridEntry(
+        key: ValueKey(key),
+        card: id,
+        size: sizes == null ? data.settings.sizeOf(id) : (sizes[id] ?? CardSize.small),
+        label: kCardNames[id]!,
+        child: child,
+      );
   for (final id in ids ?? data.settings.visibleCards) {
     switch (id) {
       case CardId.cpu:
-        entries.add(GridEntry(key: const ValueKey('cpu'), weight: 5, child: CpuCard(data: data, focus: focusOf(CardId.cpu))));
+        entries.add(entry(id, 'cpu', CpuCard(data: data, focus: focusOf(CardId.cpu))));
       case CardId.gpu:
         for (final i in shownGpuIndices(s.gpus.map((g) => g.name), hiddenGpus ?? data.settings.hiddenGpus)) {
-          entries.add(GridEntry(key: ValueKey('gpu$i'), weight: 5.5, child: GpuCard(data: data, index: i, focus: focusOf(CardId.gpu))));
+          entries.add(entry(id, 'gpu$i', GpuCard(data: data, index: i, focus: focusOf(CardId.gpu))));
         }
       case CardId.tempHistory:
-        entries.add(GridEntry(
-          key: const ValueKey('temps'),
-          weight: 3,
-          wide: true,
-          child: TempHistoryCard(data: data, onToggleRange: onToggleRange),
-        ));
+        entries.add(entry(id, 'temps', TempHistoryCard(data: data, onToggleRange: onToggleRange)));
+      case CardId.loadHistory:
+        entries.add(entry(id, 'loads', LoadHistoryCard(data: data, onToggleRange: onToggleLoadRange)));
       case CardId.memory:
-        entries.add(GridEntry(key: const ValueKey('mem'), weight: 4, child: MemoryCard(data: data)));
+        entries.add(entry(id, 'mem', MemoryCard(data: data)));
       case CardId.storage:
-        entries.add(GridEntry(
-          key: const ValueKey('storage'),
-          weight: 1 + 1.2 * s.drives.length,
-          wide: true,
-          child: StorageCard(data: data),
-        ));
+        entries.add(entry(id, 'storage', StorageCard(data: data)));
       case CardId.network:
-        entries.add(GridEntry(key: const ValueKey('net'), weight: 3, wide: true, child: NetworkCard(data: data)));
+        entries.add(entry(id, 'net', NetworkCard(data: data)));
       case CardId.diskActivity:
-        entries.add(GridEntry(key: const ValueKey('disk'), weight: 3, wide: true, child: DiskActivityCard(data: data)));
+        entries.add(entry(id, 'disk', DiskActivityCard(data: data)));
       case CardId.fans:
         if (s.fans.isNotEmpty) {
-          entries.add(GridEntry(key: const ValueKey('fans'), weight: 1 + 0.6 * s.fans.length, child: FansCard(data: data)));
+          entries.add(entry(id, 'fans', FansCard(data: data)));
         }
       case CardId.media:
         final m = data.settings.media;
-        entries.add(GridEntry(
-          key: const ValueKey('media'),
-          weight: 4,
-          child: RepaintBoundary(
+        entries.add(entry(
+          id,
+          'media',
+          RepaintBoundary(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
               child: AspectRatio(
@@ -126,6 +130,83 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsBindingObserver {
   Timer? _idle;
   bool _ambient = false;
+
+  /// Moving and resizing the cards (long-press a card, or the menu).
+  bool _editing = false;
+
+  void _setEditing(bool on) {
+    if (on == _editing) return;
+    setState(() => _editing = on);
+  }
+
+  void _updateSettings(AppSettings Function(AppSettings) f) => ref.read(settingsProvider.notifier).update(f);
+
+  void _moveCard(CardId card, CardId target) => _updateSettings((s) {
+        final order = [...s.cardOrder];
+        final from = order.indexOf(card);
+        final to = order.indexOf(target);
+        if (from < 0 || to < 0 || from == to) return s;
+        order.removeAt(from);
+        // Dropped on a later card: go after it; on an earlier one: before it.
+        order.insert(order.indexOf(target) + (from < to ? 1 : 0), card);
+        return s.copyWith(cardOrder: order);
+      });
+
+  void _resizeCard(CardId card, CardSize size) => _updateSettings((s) {
+        final sizes = {...s.cardSizes};
+        if (size == defaultCardSize(card)) {
+          sizes.remove(card);
+        } else {
+          sizes[card] = size;
+        }
+        return s.copyWith(cardSizes: sizes);
+      });
+
+  void _hideCard(CardId card) {
+    _updateSettings((s) => s.copyWith(hiddenCards: {...s.hiddenCards, card}));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${kCardNames[card]} hidden'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => _updateSettings((s) => s.copyWith(hiddenCards: {...s.hiddenCards}..remove(card))),
+        ),
+      ));
+  }
+
+  void _updateDisplay(DisplaySettings Function(DisplaySettings) f) =>
+      ref.read(settingsProvider.notifier).updateDisplay(f);
+
+  void _moveDisplayCard(CardId card, CardId target) => _updateDisplay((d) {
+        final cards = [...d.cards];
+        final from = cards.indexOf(card);
+        final to = cards.indexOf(target);
+        if (from < 0 || to < 0 || from == to) return d;
+        cards.removeAt(from);
+        cards.insert(cards.indexOf(target) + (from < to ? 1 : 0), card);
+        return d.copyWith(cards: cards);
+      });
+
+  void _resizeDisplayCard(CardId card, CardSize size) => _updateDisplay(
+        (d) => d.copyWith(sizes: size == CardSize.small ? ({...d.sizes}..remove(card)) : {...d.sizes, card: size}),
+      );
+
+  void _hideDisplayCard(CardId card) {
+    final before = ref.read(settingsProvider).display.cards;
+    _updateDisplay((d) => d.copyWith(cards: [...d.cards]..remove(card)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${kCardNames[card]} removed from display mode'),
+        action: SnackBarAction(label: 'Undo', onPressed: () => _updateDisplay((d) => d.copyWith(cards: before))),
+      ));
+  }
+
+  void _resetLayout() {
+    HapticFeedback.selectionClick();
+    _updateSettings((s) => s.copyWith(cardOrder: CardId.values, cardSizes: const {}));
+  }
 
   @override
   void initState() {
@@ -246,6 +327,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
     final entries = buildDashboardEntries(
       data,
       onToggleRange: () => ref.read(settingsProvider.notifier).update((s) => s.copyWith(tempHistoryLong: !s.tempHistoryLong)),
+      onToggleLoadRange: () => ref.read(settingsProvider.notifier).update((s) => s.copyWith(loadHistoryLong: !s.loadHistoryLong)),
     );
     final m = settings.media;
 
@@ -258,6 +340,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
                 ids: settings.display.cards,
                 hiddenGpus: settings.display.hiddenGpus,
                 focus: settings.display.focus,
+                sizes: settings.display.sizes,
               )
             : const [],
         content: settings.display.layout == DisplayLayout.glance
@@ -269,42 +352,67 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> with WidgetsB
         live: connected && !stale,
         onExit: () => ref.read(displayModeProvider.notifier).exit(),
         onEdit: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DisplaySettingsScreen())),
+        onMove: _moveDisplayCard,
+        onResize: _resizeDisplayCard,
+        onHide: _hideDisplayCard,
+        onResetLayout: () => _updateDisplay((d) => d.copyWith(sizes: const {})),
       );
     }
 
-    return Scaffold(
-      body: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _resetIdle(),
-        child: Stack(fit: StackFit.expand, children: [
-          if (m.mode == MediaMode.background && m.items.isNotEmpty)
-            Opacity(
-              opacity: m.bgOpacity,
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: m.bgBlur, sigmaY: m.bgBlur, tileMode: TileMode.decal),
-                child: MediaView(items: m.items, rotateMinutes: m.rotateMinutes, shuffle: m.shuffle),
+    return PopScope(
+      canPop: !_editing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _setEditing(false);
+      },
+      child: Scaffold(
+        body: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _resetIdle(),
+          child: Stack(fit: StackFit.expand, children: [
+            if (m.mode == MediaMode.background && m.items.isNotEmpty)
+              Opacity(
+                opacity: m.bgOpacity,
+                child: ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: m.bgBlur, sigmaY: m.bgBlur, tileMode: TileMode.decal),
+                  child: MediaView(items: m.items, rotateMinutes: m.rotateMinutes, shuffle: m.shuffle),
+                ),
               ),
+            SafeArea(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (_editing)
+                  _EditBar(onReset: _resetLayout, onDone: () => _setEditing(false))
+                else
+                  _HeaderBar(
+                    name: link.info?.name ?? widget.pc.name,
+                    snapshot: snap,
+                    link: link,
+                    stale: stale,
+                    warnings: warnings,
+                    onMedia: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MediaScreen())),
+                    onSettings: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+                    onSwitch: _switchPc,
+                    onAmbient: m.items.isEmpty ? null : () => setState(() => _ambient = true),
+                    onDisplay: () => ref.read(displayModeProvider.notifier).enter(),
+                    onEditLayout: () => _setEditing(true),
+                  ),
+                if (link.status != LinkStatus.connected) const _ReconnectBanner(),
+                Expanded(
+                  child: DashboardGrid(
+                    entries: entries,
+                    editing: GridEditing(
+                      active: _editing,
+                      onStart: () => _setEditing(true),
+                      onMove: _moveCard,
+                      onResize: _resizeCard,
+                      onHide: _hideCard,
+                    ),
+                  ),
+                ),
+              ]),
             ),
-          SafeArea(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _HeaderBar(
-                name: link.info?.name ?? widget.pc.name,
-                snapshot: snap,
-                link: link,
-                stale: stale,
-                warnings: warnings,
-                onMedia: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MediaScreen())),
-                onSettings: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
-                onSwitch: _switchPc,
-                onAmbient: m.items.isEmpty ? null : () => setState(() => _ambient = true),
-                onDisplay: () => ref.read(displayModeProvider.notifier).enter(),
-              ),
-              if (link.status != LinkStatus.connected) const _ReconnectBanner(),
-              Expanded(child: DashboardGrid(entries: entries)),
-            ]),
-          ),
-          if (t.scanlines) const IgnorePointer(child: Scanlines()),
-        ]),
+            if (t.scanlines) const IgnorePointer(child: Scanlines()),
+          ]),
+        ),
       ),
     );
   }
@@ -321,6 +429,7 @@ class _HeaderBar extends ConsumerWidget {
     required this.onSettings,
     required this.onSwitch,
     required this.onDisplay,
+    required this.onEditLayout,
     this.onAmbient,
   });
 
@@ -333,6 +442,7 @@ class _HeaderBar extends ConsumerWidget {
   final VoidCallback onSettings;
   final VoidCallback onSwitch;
   final VoidCallback onDisplay;
+  final VoidCallback onEditLayout;
   final VoidCallback? onAmbient;
 
   @override
@@ -390,15 +500,45 @@ class _HeaderBar extends ConsumerWidget {
           tooltip: 'Menu',
           onSelected: (v) => switch (v) {
             'media' => onMedia(),
+            'layout' => onEditLayout(),
             'settings' => onSettings(),
             _ => onSwitch(),
           },
           itemBuilder: (_) => const [
+            PopupMenuItem(value: 'layout', child: ListTile(leading: Icon(Icons.dashboard_customize_outlined), title: Text('Edit layout'))),
             PopupMenuItem(value: 'media', child: ListTile(leading: Icon(Icons.image_outlined), title: Text('Media'))),
             PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('Settings'))),
             PopupMenuItem(value: 'switch', child: ListTile(leading: Icon(Icons.swap_horiz_rounded), title: Text('Switch PC'))),
           ],
         ),
+      ]),
+    );
+  }
+}
+
+/// Replaces the header bar while the layout is edited.
+class _EditBar extends StatelessWidget {
+  const _EditBar({required this.onReset, required this.onDone});
+
+  final VoidCallback onReset;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PulseTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Edit layout',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: t.text, fontFamily: t.fontFamily)),
+            Text('Hold a card, drop it on another', style: smallStyle(context, size: 12)),
+          ]),
+        ),
+        TextButton(onPressed: onReset, child: const Text('Reset')),
+        const SizedBox(width: 4),
+        FilledButton(onPressed: onDone, child: const Text('Done')),
       ]),
     );
   }

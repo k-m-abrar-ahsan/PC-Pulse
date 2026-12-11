@@ -6,7 +6,31 @@ enum ThemeId { neon, minimal, retro }
 enum OrientationLock { auto, portrait, landscape }
 
 /// Dashboard cards, in default order. `gpu` expands to one card per GPU.
-enum CardId { cpu, gpu, tempHistory, memory, storage, network, diskActivity, fans, media }
+enum CardId { cpu, gpu, tempHistory, loadHistory, memory, storage, network, diskActivity, fans, media }
+
+/// A card's size in grid cells: half a cell's height (two stack in one cell), one cell, two
+/// cells side by side (the full width on a phone), or two cells stacked.
+enum CardSize { short, small, wide, tall }
+
+/// Cards that start out wide: charts and lists, which need the room.
+const Set<CardId> kWideByDefault = {
+  CardId.tempHistory,
+  CardId.loadHistory,
+  CardId.storage,
+  CardId.network,
+  CardId.diskActivity,
+};
+
+CardSize defaultCardSize(CardId c) => kWideByDefault.contains(c) ? CardSize.wide : CardSize.small;
+
+Map<String, String> _sizesToJson(Map<CardId, CardSize> m) => {for (final e in m.entries) e.key.name: e.value.name};
+
+Map<CardId, CardSize> _sizesFromJson(Object? v) => {
+      if (v is Map)
+        for (final e in v.entries)
+          if (CardId.values.any((c) => c.name == e.key) && CardSize.values.any((z) => z.name == e.value))
+            CardId.values.byName(e.key as String): CardSize.values.byName(e.value as String),
+    };
 
 /// The big number in the middle of a card's gauge: its temperature or its load.
 enum CardFocus { temp, load }
@@ -169,6 +193,7 @@ class DisplaySettings {
     this.cards = const [CardId.cpu, CardId.gpu, CardId.memory, CardId.network],
     this.hiddenGpus = const {},
     this.focus = const {},
+    this.sizes = const {},
     this.columns = 0,
     this.orientation = OrientationLock.auto,
     this.pixelShift = true,
@@ -201,11 +226,17 @@ class DisplaySettings {
   /// Open straight into display mode when the app starts.
   final bool startOnLaunch;
 
+  /// Card sizes in display mode; missing means small (one cell).
+  final Map<CardId, CardSize> sizes;
+
+  CardSize sizeOf(CardId c) => sizes[c] ?? CardSize.small;
+
   DisplaySettings copyWith({
     DisplayLayout? layout,
     List<CardId>? cards,
     Set<String>? hiddenGpus,
     Map<CardId, CardFocus>? focus,
+    Map<CardId, CardSize>? sizes,
     int? columns,
     OrientationLock? orientation,
     bool? pixelShift,
@@ -217,6 +248,7 @@ class DisplaySettings {
         cards: cards ?? this.cards,
         hiddenGpus: hiddenGpus ?? this.hiddenGpus,
         focus: focus ?? this.focus,
+        sizes: sizes ?? this.sizes,
         columns: columns ?? this.columns,
         orientation: orientation ?? this.orientation,
         pixelShift: pixelShift ?? this.pixelShift,
@@ -229,6 +261,7 @@ class DisplaySettings {
         'cards': cards.map((c) => c.name).toList(),
         'hidden_gpus': hiddenGpus.toList(),
         'focus': _focusToJson(focus),
+        'sizes': _sizesToJson(sizes),
         'columns': columns,
         'orientation': orientation.name,
         'pixel_shift': pixelShift,
@@ -248,6 +281,7 @@ class DisplaySettings {
           : d.cards,
       hiddenGpus: _strings(j['hidden_gpus']),
       focus: _focusFromJson(j['focus']),
+      sizes: _sizesFromJson(j['sizes']),
       columns: j['columns'] is num ? (j['columns'] as num).toInt().clamp(0, 4) : d.columns,
       orientation: _enum(OrientationLock.values, j['orientation'], d.orientation),
       pixelShift: j['pixel_shift'] is bool ? j['pixel_shift'] as bool : d.pixelShift,
@@ -272,12 +306,14 @@ class AppSettings {
     this.hiddenCards = const {},
     this.hiddenGpus = const {},
     this.focus = const {},
+    this.cardSizes = const {},
     this.keepScreenOn = true,
     this.immersive = false,
     this.orientation = OrientationLock.auto,
     this.alertVibrate = true,
     this.alertNotify = false,
     this.tempHistoryLong = false,
+    this.loadHistoryLong = false,
     this.media = const MediaSettings(),
     this.display = const DisplaySettings(),
   });
@@ -298,6 +334,9 @@ class AppSettings {
 
   /// Main number per card (CPU, GPU) on the dashboard; missing means temperature.
   final Map<CardId, CardFocus> focus;
+
+  /// Dashboard card sizes chosen by the user; missing means [defaultCardSize].
+  final Map<CardId, CardSize> cardSizes;
   final bool keepScreenOn;
   final bool immersive;
   final OrientationLock orientation;
@@ -306,8 +345,13 @@ class AppSettings {
 
   /// Temperature history shows 5 minutes instead of 60 s.
   final bool tempHistoryLong;
+
+  /// Load history shows 5 minutes instead of 60 s.
+  final bool loadHistoryLong;
   final MediaSettings media;
   final DisplaySettings display;
+
+  CardSize sizeOf(CardId c) => cardSizes[c] ?? defaultCardSize(c);
 
   bool get alertsEnabled => alertVibrate || alertNotify;
 
@@ -328,12 +372,14 @@ class AppSettings {
     Set<CardId>? hiddenCards,
     Set<String>? hiddenGpus,
     Map<CardId, CardFocus>? focus,
+    Map<CardId, CardSize>? cardSizes,
     bool? keepScreenOn,
     bool? immersive,
     OrientationLock? orientation,
     bool? alertVibrate,
     bool? alertNotify,
     bool? tempHistoryLong,
+    bool? loadHistoryLong,
     MediaSettings? media,
     DisplaySettings? display,
   }) =>
@@ -348,12 +394,14 @@ class AppSettings {
         hiddenCards: hiddenCards ?? this.hiddenCards,
         hiddenGpus: hiddenGpus ?? this.hiddenGpus,
         focus: focus ?? this.focus,
+        cardSizes: cardSizes ?? this.cardSizes,
         keepScreenOn: keepScreenOn ?? this.keepScreenOn,
         immersive: immersive ?? this.immersive,
         orientation: orientation ?? this.orientation,
         alertVibrate: alertVibrate ?? this.alertVibrate,
         alertNotify: alertNotify ?? this.alertNotify,
         tempHistoryLong: tempHistoryLong ?? this.tempHistoryLong,
+        loadHistoryLong: loadHistoryLong ?? this.loadHistoryLong,
         media: media ?? this.media,
         display: display ?? this.display,
       );
@@ -369,12 +417,14 @@ class AppSettings {
         'hidden_cards': hiddenCards.map((c) => c.name).toList(),
         'hidden_gpus': hiddenGpus.toList(),
         'focus': _focusToJson(focus),
+        'card_sizes': _sizesToJson(cardSizes),
         'keep_screen_on': keepScreenOn,
         'immersive': immersive,
         'orientation': orientation.name,
         'alert_vibrate': alertVibrate,
         'alert_notify': alertNotify,
         'temp_history_long': tempHistoryLong,
+        'load_history_long': loadHistoryLong,
         'media': media.toJson(),
         'display': display.toJson(),
       };
@@ -387,9 +437,11 @@ class AppSettings {
         for (final n in j['card_order'] as List)
           if (CardId.values.any((c) => c.name == n)) CardId.values.byName(n as String),
     ];
-    // Cards added in a later version go to the end.
+    // A card added in a later version goes after the card it follows by default.
     for (final c in CardId.values) {
-      if (!order.contains(c)) order.add(c);
+      if (order.contains(c)) continue;
+      final i = c.index == 0 ? -1 : order.indexOf(CardId.values[c.index - 1]);
+      order.insert(i + 1, c);
     }
     final accents = <ThemeId, int>{};
     if (j['accents'] is Map) {
@@ -417,12 +469,14 @@ class AppSettings {
       },
       hiddenGpus: _strings(j['hidden_gpus']),
       focus: _focusFromJson(j['focus']),
+      cardSizes: _sizesFromJson(j['card_sizes']),
       keepScreenOn: b('keep_screen_on', d.keepScreenOn),
       immersive: b('immersive', d.immersive),
       orientation: _enum(OrientationLock.values, j['orientation'], d.orientation),
       alertVibrate: b('alert_vibrate', d.alertVibrate),
       alertNotify: b('alert_notify', d.alertNotify),
       tempHistoryLong: b('temp_history_long', d.tempHistoryLong),
+      loadHistoryLong: b('load_history_long', d.loadHistoryLong),
       media: j['media'] is Map
           ? MediaSettings.fromJson((j['media'] as Map).cast<String, dynamic>())
           : d.media,

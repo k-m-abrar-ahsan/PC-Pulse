@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/app_settings.dart';
 import '../state/providers.dart';
+import 'dashboard_grid.dart';
 
 /// Keys of the GPUs worth listing in a picker: the connected PC's GPUs, then any hidden
 /// key not among them (a GPU of another PC, or one that's gone), so it can be shown again.
@@ -133,4 +134,27 @@ Widget? cardOptions(
   ];
   if (options.isEmpty) return null;
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: options);
+}
+
+/// "Size: Small | Wide | Tall" under a card's row.
+class SizeChoice extends StatelessWidget {
+  const SizeChoice({super.key, required this.value, required this.onChanged});
+
+  final CardSize value;
+  final ValueChanged<CardSize> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 2),
+        child: SegmentedButton<CardSize>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          segments: [
+            for (final z in CardSize.values)
+              ButtonSegment(value: z, label: Text(kCardSizeNames[z]!)),
+          ],
+          selected: {value},
+          onSelectionChanged: (v) => onChanged(v.first),
+        ),
+      );
 }

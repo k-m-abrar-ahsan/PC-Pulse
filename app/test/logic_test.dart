@@ -13,6 +13,7 @@ import 'package:pcpulse/state/history.dart';
 import 'package:pcpulse/state/thresholds.dart';
 import 'package:pcpulse/util/format.dart';
 import 'package:pcpulse/widgets/dashboard_grid.dart';
+import 'package:pcpulse/widgets/display_grid.dart';
 import 'package:pcpulse/widgets/glance_view.dart';
 import 'package:pcpulse/widgets/media_view.dart';
 
@@ -324,7 +325,7 @@ void main() {
       expect(back.media.bgBlur, 12);
     });
 
-    test('unknown or missing values fall back to defaults; new cards are appended', () {
+    test('unknown or missing values fall back to defaults; new cards are added', () {
       final s = AppSettings.fromJson({
         'theme': 'vaporwave',
         'interval_ms': 50,
@@ -332,8 +333,32 @@ void main() {
       });
       expect(s.theme, ThemeId.neon);
       expect(s.intervalMs, 250);
-      expect(s.cardOrder.take(2), [CardId.network, CardId.cpu]);
+      expect(s.cardOrder.first, CardId.network);
+      expect(s.cardOrder.indexOf(CardId.network), lessThan(s.cardOrder.indexOf(CardId.cpu)));
       expect(s.cardOrder.toSet(), CardId.values.toSet());
+      // A card new in this version goes after the card it follows by default.
+      final old = AppSettings.fromJson({
+        'card_order': ['memory', 'cpu', 'gpu', 'temp_history', 'storage', 'network', 'disk_activity', 'fans', 'media']
+            .map((n) => n == 'temp_history' ? 'tempHistory' : n == 'disk_activity' ? 'diskActivity' : n)
+            .toList(),
+      });
+      expect(old.cardOrder.indexOf(CardId.loadHistory), old.cardOrder.indexOf(CardId.tempHistory) + 1);
+      expect(old.cardOrder.first, CardId.memory);
+    });
+
+    test('card sizes: defaults, round trip, junk ignored', () {
+      const d = AppSettings();
+      expect(d.sizeOf(CardId.cpu), CardSize.small);
+      expect(d.sizeOf(CardId.loadHistory), CardSize.wide);
+      final s = d.copyWith(cardSizes: {CardId.cpu: CardSize.tall, CardId.network: CardSize.small}, loadHistoryLong: true);
+      final back = AppSettings.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>);
+      expect(back.sizeOf(CardId.cpu), CardSize.tall);
+      expect(back.sizeOf(CardId.network), CardSize.small);
+      expect(back.loadHistoryLong, isTrue);
+      final junk = AppSettings.fromJson({
+        'card_sizes': {'cpu': 'huge', 'bogus': 'wide', 'gpu': 'wide'},
+      });
+      expect(junk.cardSizes, {CardId.gpu: CardSize.wide});
     });
 
     test('display settings round trip and defaults', () {
@@ -400,21 +425,52 @@ void main() {
       expect(columnsForWidth(1400), 4);
     });
 
-    GridEntry e(String k, double w, {bool wide = false}) =>
-        GridEntry(key: ValueKey(k), child: const SizedBox(), weight: w, wide: wide);
+    GridEntry e(String k, [CardSize size = CardSize.small]) =>
+        GridEntry(key: ValueKey(k), child: const SizedBox(), size: size);
+    List<List<List<String>>> keys(List<List<GridCell>> bands) => [
+          for (final b in bands)
+            [
+              for (final c in b) [for (final g in c.entries) (g.key as ValueKey).value as String],
+            ],
+        ];
 
-    test('masonry balances columns and keeps wide cards full width on phones', () {
-      final entries = [e('cpu', 5), e('gpu', 5), e('mem', 4), e('net', 3, wide: true), e('fans', 2)];
-      final plan = planLayout(entries, 2);
-      expect(plan.length, 3);
-      final block = plan[0] as List<List<GridEntry>>;
-      expect(block[0].map((g) => (g.key as ValueKey).value), ['cpu', 'mem']);
-      expect(block[1].map((g) => (g.key as ValueKey).value), ['gpu']);
-      expect((plan[1] as GridEntry).key, const ValueKey('net'));
-      // The lone card after a full-width card gets the whole row.
-      expect((plan[2] as GridEntry).key, const ValueKey('fans'));
-      // On a wide screen nothing is full width.
-      expect(planLayout(entries, 4).length, 1);
+    test('bands keep the order: small cards pair up, wide cards take the row on a phone', () {
+      final entries = [e('cpu'), e('gpu'), e('temps', CardSize.wide), e('mem'), e('net', CardSize.wide), e('fans')];
+      expect(keys(planBands(entries, 2)), [
+        [['cpu'], ['gpu']],
+        [['temps']],
+        [['mem']],
+        [['net']],
+        [['fans']],
+      ]);
+      // Wider: a wide card spans two of the columns.
+      final four = planBands(entries, 4);
+      expect(keys(four), [
+        [['cpu'], ['gpu'], ['temps']],
+        [['mem'], ['net'], ['fans']],
+      ]);
+      expect(four[0][2].span, 2);
+    });
+
+    test('the two small cards after a tall one stack beside it', () {
+      final entries = [e('cpu', CardSize.tall), e('mem'), e('fans'), e('gpu'), e('disk')];
+      expect(keys(planBands(entries, 2)), [
+        [['cpu'], ['mem', 'fans']],
+        [['gpu'], ['disk']],
+      ]);
+      // Two small wide cards stack too; a tall card never stacks.
+      expect(keys(planBands([e('a', CardSize.tall), e('b', CardSize.wide), e('c', CardSize.wide)], 3)), [
+        [['a'], ['b', 'c']],
+      ]);
+      expect(keys(planBands([e('a', CardSize.tall), e('b'), e('c', CardSize.tall)], 2)), [
+        [['a'], ['b']],
+        [['c']],
+      ]);
+      // Two short cards stack, anywhere.
+      expect(keys(planBands([e('cpu'), e('t', CardSize.short), e('l', CardSize.short), e('m', CardSize.short)], 2)), [
+        [['cpu'], ['t', 'l']],
+        [['m']],
+      ]);
     });
 
     test('display mode columns: portrait stacks, landscape spreads', () {
@@ -425,6 +481,33 @@ void main() {
       expect(displayColumns(3, const Size(900, 400)), 3);
       expect(displayColumns(6, const Size(1280, 800)), 3); // tablet: 3 x 2
       expect(displayColumns(9, const Size(400, 850)), 3); // 3 x 3
+    });
+
+    test('display mode packing: a tall card leaves its column to the cards after it', () {
+      // Tall CPU, then memory and GPU stacked beside it.
+      expect(packCells(const [(1, 2), (1, 1), (1, 1)], 2), const [(0, 0, 1, 2), (1, 0, 1, 1), (1, 1, 1, 1)]);
+      // A wide card goes to the first row with room; a later small card fills the gap before it.
+      final p = packCells(const [(1, 1), (2, 1), (1, 1)], 2);
+      expect(p, const [(0, 0, 1, 1), (0, 1, 2, 1), (1, 0, 1, 1)]);
+      expect(packedRows(p), 2);
+      // Too wide for the grid: narrowed.
+      expect(packCells(const [(2, 1)], 1), const [(0, 0, 1, 1)]);
+      // Columns (spans in half rows): a tall card next to two small ones is a 2 x 2 grid on a
+      // landscape phone.
+      expect(displayColumnsFor(const [(1, 4), (1, 2), (1, 2)], const Size(900, 400)), 2);
+      // All one-cell: same as before.
+      expect(displayColumnsFor(List.filled(4, kOneCell), const Size(900, 400)), 4);
+      // Two short cards share a column: CPU, GPU and the two histories make one row of 3.
+      expect(displayColumnsFor(const [(1, 2), (1, 2), (1, 1), (1, 1)], const Size(900, 400)), 3);
+      expect(packCells(const [(1, 2), (1, 2), (1, 1), (1, 1)], 3).last, (2, 1, 1, 1));
+    });
+
+    test('display sizes round trip', () {
+      const d = DisplaySettings(sizes: {CardId.cpu: CardSize.tall, CardId.network: CardSize.wide});
+      final back = DisplaySettings.fromJson(jsonDecode(jsonEncode(d.toJson())) as Map<String, dynamic>);
+      expect(back.sizes, d.sizes);
+      expect(back.sizeOf(CardId.memory), CardSize.small);
+      expect(DisplaySettings.fromJson({'sizes': {'cpu': 'giant'}}).sizes, isEmpty);
     });
 
     test('Glance clock and date', () {

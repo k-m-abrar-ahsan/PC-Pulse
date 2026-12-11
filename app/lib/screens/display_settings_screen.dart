@@ -183,7 +183,8 @@ class DisplaySettingsScreen extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Text(
-                  'Tick what to show; drag to reorder. Fewer cards means bigger numbers.',
+                  'Tick what to show; drag to reorder; pick a size. Fewer cards means bigger numbers. In display '
+                  'mode, tap the screen and choose Layout to move and resize the cards right there.',
                   style: TextStyle(color: t.textDim),
                 ),
               ),
@@ -204,13 +205,27 @@ class DisplaySettingsScreen extends ConsumerWidget {
                 key: ValueKey(c),
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(displayCardName(c)),
-                subtitle: cardOptions(
-                  c,
-                  focus: d.focus,
-                  onFocus: (f) => n.updateDisplay((d) => d.copyWith(focus: f)),
-                  gpus: gpus,
-                  hiddenGpus: d.hiddenGpus,
-                  onHiddenGpus: setHiddenGpus,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (d.cards.contains(c))
+                      SizeChoice(
+                        value: d.sizeOf(c),
+                        onChanged: (z) => n.updateDisplay(
+                          (d) => d.copyWith(
+                            sizes: z == CardSize.small ? ({...d.sizes}..remove(c)) : {...d.sizes, c: z},
+                          ),
+                        ),
+                      ),
+                    ?cardOptions(
+                      c,
+                      focus: d.focus,
+                      onFocus: (f) => n.updateDisplay((d) => d.copyWith(focus: f)),
+                      gpus: gpus,
+                      hiddenGpus: d.hiddenGpus,
+                      onHiddenGpus: setHiddenGpus,
+                    ),
+                  ],
                 ),
                 secondary: const Icon(Icons.drag_handle),
                 value: d.cards.contains(c),
