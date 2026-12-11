@@ -53,7 +53,9 @@ void main() {
       await tester.pumpWidget(host(CpuCard(data: demoData())));
       expect(find.text('CPU'), findsOneWidget);
       expect(find.text('61°C'), findsOneWidget);
-      expect(find.text('38% load'), findsOneWidget);
+      // Load is listed with the stats when temperature is the main number.
+      expect(find.text('LOAD'), findsOneWidget);
+      expect(find.text('38%'), findsOneWidget);
       expect(find.text('4.45 GHz'), findsOneWidget);
       expect(find.text('72 W'), findsOneWidget);
       expect(find.text('AMD Ryzen 7 5800X'), findsOneWidget);
@@ -73,15 +75,19 @@ void main() {
         data: demoData(settings: const AppSettings(focus: {CardId.cpu: CardFocus.load})),
       )));
       expect(find.text('38%'), findsOneWidget);
+      // The temperature moves to the stats, beside clock and power.
+      expect(find.text('TEMP'), findsOneWidget);
       expect(find.text('61°C'), findsOneWidget);
-      expect(find.text('38% load'), findsNothing);
+      expect(find.text('LOAD'), findsNothing);
       // An explicit focus (display mode's) wins over the dashboard's setting.
       await tester.pumpWidget(host(CpuCard(
         data: demoData(settings: const AppSettings(focus: {CardId.cpu: CardFocus.load})),
         focus: CardFocus.temp,
       )));
       await tester.pump(const Duration(seconds: 2)); // let the numbers finish animating
-      expect(find.text('38% load'), findsOneWidget);
+      expect(find.text('LOAD'), findsOneWidget);
+      expect(find.text('38%'), findsOneWidget);
+      expect(find.text('TEMP'), findsNothing);
     });
 
     testWidgets('GPU card with load as the main number', (tester) async {
@@ -90,6 +96,7 @@ void main() {
         index: 0,
       )));
       expect(find.text('88%'), findsOneWidget);
+      expect(find.text('TEMP'), findsOneWidget);
       expect(find.text('67°C'), findsOneWidget);
       expect(find.text('HIGH'), findsOneWidget); // the load's level, now the main number
     });
@@ -140,7 +147,8 @@ void main() {
       await tester.pumpWidget(host(GpuCard(data: demoData(), index: 0)));
       expect(find.text('GPU'), findsOneWidget);
       expect(find.text('67°C'), findsOneWidget);
-      expect(find.text('88% load'), findsOneWidget);
+      expect(find.text('LOAD'), findsOneWidget);
+      expect(find.text('88%'), findsOneWidget);
       expect(find.text('6.0 GB / 8.0 GB'), findsOneWidget);
       expect(find.text('1650 RPM · 55%'), findsOneWidget);
       expect(find.text('80°C'), findsOneWidget); // hotspot 79.5

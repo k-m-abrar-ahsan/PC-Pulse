@@ -18,9 +18,9 @@ Level maxLevel(Iterable<Level> levels) =>
 /// Gauge diameter that fits the card width.
 double _gaugeSize(BoxConstraints c, {double max = 170}) => math.min(max, c.maxWidth);
 
-/// Gauge shared by the CPU and GPU cards. [focus] picks the big number in the centre
-/// (temperature or load), and the arc follows it; the other one is shown small below.
-/// Without a temperature, load is the big number either way.
+/// Gauge shared by the CPU and GPU cards. [focus] picks the number in the centre
+/// (temperature or load), and the arc follows it; the other one is listed with the card's
+/// stats (see [_otherStat]). Without a temperature, load is the number either way.
 class _LoadTempGauge extends StatelessWidget {
   const _LoadTempGauge({
     required this.load,
@@ -42,6 +42,7 @@ class _LoadTempGauge extends StatelessWidget {
     final unit = data.settings.tempUnit;
     final tempLevel = tempThreshold.levelOf(tempC);
     final loadLevel = data.thresholds.load.levelOf(load);
+    final small = smallStyle(context, size: 13);
     return LayoutBuilder(builder: (context, c) {
       final size = _gaugeSize(c);
       // With temperature as the big number, the arc shows it too (0–120 °C).
@@ -62,13 +63,7 @@ class _LoadTempGauge extends StatelessWidget {
                       style: bigNumberStyle(context, size: size / 4.6, color: t.levels.blend(tempC, tempThreshold))),
                 ),
               ),
-              if (tempLevel != Level.normal) LevelBadge(level: tempLevel, compact: true),
-              const SizedBox(height: 4),
-              AnimatedValue(
-                value: load,
-                builder: (context, v) => Text(v == null ? '$kDash load' : '${v.round()}% load',
-                    style: smallStyle(context, size: 13)),
-              ),
+              if (tempLevel != Level.normal) LevelBadge(level: tempLevel, compact: true) else Text('temp', style: small),
             ] else ...[
               AnimatedValue(
                 value: load,
@@ -77,21 +72,28 @@ class _LoadTempGauge extends StatelessWidget {
                       style: bigNumberStyle(context, size: size / 4.6, color: t.levels.blend(load, data.thresholds.load))),
                 ),
               ),
-              if (tempC != null) ...[
-                if (loadLevel != Level.normal) LevelBadge(level: loadLevel, compact: true),
-                const SizedBox(height: 4),
-                AnimatedValue(
-                  value: convertTemp(tempC!, unit),
-                  builder: (context, v) => Text('${v!.round()}${tempSymbol(unit)}',
-                      style: smallStyle(context, size: 13, color: t.levels.blend(tempC, tempThreshold), weight: FontWeight.w600)),
-                ),
-              ],
+              if (loadLevel != Level.normal) LevelBadge(level: loadLevel, compact: true) else Text('load', style: small),
             ],
           ]),
         ),
       );
     });
   }
+}
+
+/// The number the gauge doesn't show, for the card's stats: load when the gauge shows the
+/// temperature, else the temperature (nothing when there is none).
+Widget? _otherStat(BuildContext context, DashData data, double? load, double? tempC, Limits tempLimits, CardFocus focus) {
+  final t = PulseTheme.of(context);
+  if (tempC != null && focus == CardFocus.temp) {
+    return StatPair(label: 'Load', value: formatPct(load), valueColor: t.levels.blend(load, data.thresholds.load));
+  }
+  if (tempC == null) return null;
+  return StatPair(
+    label: 'Temp',
+    value: formatTemp(tempC, data.settings.tempUnit),
+    valueColor: t.levels.blend(tempC, tempLimits),
+  );
 }
 
 class CpuCard extends StatelessWidget {
@@ -107,6 +109,7 @@ class CpuCard extends StatelessWidget {
     final cpu = data.snapshot.cpu;
     final th = data.thresholds;
     final level = maxLevel([th.load.levelOf(cpu.loadPct), th.cpuTemp.levelOf(cpu.tempC)]);
+    final f = focus ?? data.settings.focus[CardId.cpu] ?? CardFocus.temp;
     return DashCard(
       title: 'CPU',
       icon: Icons.memory_rounded,
@@ -118,7 +121,7 @@ class CpuCard extends StatelessWidget {
           tempC: cpu.tempC,
           tempThreshold: th.cpuTemp,
           data: data,
-          focus: focus ?? data.settings.focus[CardId.cpu] ?? CardFocus.temp,
+          focus: f,
         ),
         if (cpu.tempC == null)
           Center(
@@ -137,6 +140,7 @@ class CpuCard extends StatelessWidget {
           ),
         const SizedBox(height: 10),
         Wrap(spacing: 18, runSpacing: 8, children: [
+          ?_otherStat(context, data, cpu.loadPct, cpu.tempC, th.cpuTemp, f),
           StatPair(label: 'Clock', value: formatMhz(cpu.clockMhz)),
           StatPair(label: 'Power', value: formatWatts(cpu.powerW)),
         ]),
@@ -170,6 +174,7 @@ class GpuCard extends StatelessWidget {
     final th = data.thresholds;
     final unit = data.settings.tempUnit;
     final level = maxLevel([th.load.levelOf(g.loadPct), th.gpuTemp.levelOf(g.tempC)]);
+    final f = focus ?? data.settings.focus[CardId.gpu] ?? CardFocus.temp;
     final fan = [
       if (g.fanRpm != null) '${g.fanRpm} RPM',
       if (g.fanPct != null) '${g.fanPct}%',
@@ -185,7 +190,7 @@ class GpuCard extends StatelessWidget {
           tempC: g.tempC,
           tempThreshold: th.gpuTemp,
           data: data,
-          focus: focus ?? data.settings.focus[CardId.gpu] ?? CardFocus.temp,
+          focus: f,
         ),
         if (g.tempC == null)
           Center(
@@ -214,6 +219,7 @@ class GpuCard extends StatelessWidget {
         Meter(fraction: g.vramFraction, threshold: th.load),
         const SizedBox(height: 10),
         Wrap(spacing: 18, runSpacing: 8, children: [
+          ?_otherStat(context, data, g.loadPct, g.tempC, th.gpuTemp, f),
           StatPair(label: 'Power', value: formatWatts(g.powerW)),
           StatPair(label: 'Hotspot', value: formatTemp(g.hotspotC, unit)),
           StatPair(label: 'Fan', value: fan.isEmpty ? kDash : fan),
