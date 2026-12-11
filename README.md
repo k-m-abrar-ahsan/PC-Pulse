@@ -411,7 +411,7 @@ until you run it as administrator.
 ```powershell
 cd app
 flutter build windows --release        # needs Visual Studio 2022, "Desktop development with C++"
-iscc installer\pcpulse_app.iss         # installer/Output/PCPulseAppSetup-1.1.2.exe (per-user, no admin)
+iscc installer\pcpulse_app.iss         # installer/Output/PCPulseAppSetup-1.1.3.exe (per-user, no admin)
 ```
 
 ### Signing the Android app
