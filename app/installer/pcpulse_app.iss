@@ -9,7 +9,7 @@
 
 #define AppName "PC Pulse"
 #ifndef AppVersion
-  #define AppVersion "1.1.3"
+  #define AppVersion "1.2.0"
 #endif
 #define ExeName "pcpulse.exe"
 #define Release "..\build\windows\x64\runner\Release"
