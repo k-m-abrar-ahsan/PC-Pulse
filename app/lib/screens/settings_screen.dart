@@ -254,7 +254,7 @@ class SettingsScreen extends ConsumerWidget {
         ListTile(
           title: const Text('PC Pulse'),
           subtitle: Text([
-            'App 1.2.0, data contract v1',
+            'App 1.2.1, data contract v1',
             if (link.info?.agentVersion != null) 'Agent ${link.info!.agentVersion} on ${link.info!.hostname ?? '?'}',
             if (link.info?.os != null) link.info!.os!,
           ].join('\n')),
