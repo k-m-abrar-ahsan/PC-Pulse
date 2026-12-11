@@ -18,9 +18,9 @@ Level maxLevel(Iterable<Level> levels) =>
 /// Gauge diameter that fits the card width.
 double _gaugeSize(BoxConstraints c, {double max = 170}) => math.min(max, c.maxWidth);
 
-/// Load gauge shared by the CPU and GPU cards. [focus] picks the big number in the centre
-/// (temperature or load); the other one is shown small below it. Without a temperature,
-/// load is the big number either way.
+/// Gauge shared by the CPU and GPU cards. [focus] picks the big number in the centre
+/// (temperature or load), and the arc follows it; the other one is shown small below.
+/// Without a temperature, load is the big number either way.
 class _LoadTempGauge extends StatelessWidget {
   const _LoadTempGauge({
     required this.load,
@@ -44,10 +44,13 @@ class _LoadTempGauge extends StatelessWidget {
     final loadLevel = data.thresholds.load.levelOf(load);
     return LayoutBuilder(builder: (context, c) {
       final size = _gaugeSize(c);
+      // With temperature as the big number, the arc shows it too (0–120 °C).
+      final tempArc = tempC != null && focus == CardFocus.temp;
       return Center(
         child: RadialGauge(
-          value: load,
-          threshold: data.thresholds.load,
+          value: tempArc ? tempC : load,
+          threshold: tempArc ? tempThreshold : data.thresholds.load,
+          max: tempArc ? kTempGaugeMaxC : 100,
           size: size,
           stroke: size / 13,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -258,7 +261,7 @@ class TempHistoryCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Wrap(spacing: 16, runSpacing: 6, children: legends),
         const SizedBox(height: 10),
-        Sparkline(series: series, capacity: n, height: 80, minY: 20, maxY: 100),
+        Sparkline(series: series, capacity: n, height: 80, minY: 20, maxY: kTempGaugeMaxC),
         const SizedBox(height: 4),
         Row(children: [
           Expanded(
@@ -266,7 +269,7 @@ class TempHistoryCard extends StatelessWidget {
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: smallStyle(context, size: 10.5)),
           ),
           Flexible(
-            child: Text('${formatTemp(20, unit)} – ${formatTemp(100, unit)}',
+            child: Text('${formatTemp(20, unit)} – ${formatTemp(kTempGaugeMaxC, unit)}',
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: smallStyle(context, size: 10.5)),
           ),
         ]),

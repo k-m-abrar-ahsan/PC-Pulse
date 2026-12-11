@@ -329,7 +329,7 @@ class GlanceChartSpec {
         temps: true,
         series: [(cpuT, t.accent), if (hasGpu) (gpuT, t.accent2)],
         lo: 20,
-        hi: 100,
+        hi: kTempGaugeMaxC,
         threshold: data.thresholds.cpuTemp.warn,
         caption: 'Temperature, last 60 s  ·  dashed ${formatTemp(data.thresholds.cpuTemp.warn, unit)}',
       );

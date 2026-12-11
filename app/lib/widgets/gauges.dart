@@ -57,6 +57,9 @@ TextStyle smallStyle(BuildContext context, {Color? color, double size = 12.5, Fo
 
 /// A 270° arc gauge. The filled arc is a green -> amber -> red sweep placed against the
 /// thresholds, with an optional soft glow. [value] is in the same units as [max].
+/// Top of every temperature scale (gauges and charts), in °C.
+const double kTempGaugeMaxC = 120;
+
 class RadialGauge extends StatelessWidget {
   const RadialGauge({
     super.key,
